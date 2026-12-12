@@ -1,6 +1,7 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { COMPARISON_COLOR, ROUTE_COLOR } from './route-colors.js';
+import { drawTripPlan } from './trip-plan-layer.js';
 
 const ISLANDS_BOUNDS = [[35.80, 14.17], [36.09, 14.59]];
 const NETWORK_COLOR = '#38867d';
@@ -115,6 +116,9 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
   let activeLineId = null;
   let activeStopId = null;
   let nearbyMode = false;
+  let plannerMode = false;
+  let pickingPoint = false;
+  let viewBeforePicking;
   let visibleOverviewStops = [];
   const journeyStopMarkers = new Map();
   let focusedStopMarker;
@@ -145,7 +149,8 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
   function refreshOverviewStops() {
     overviewStopLayer.clearLayers();
     visibleOverviewStops = [];
-    if (!currentDataset || activeLineId || activeStopId || nearbyMode || map.getZoom() < STOP_OVERVIEW_ZOOM) return;
+    if (!currentDataset || activeLineId || activeStopId || nearbyMode || plannerMode ||
+        pickingPoint || map.getZoom() < STOP_OVERVIEW_ZOOM) return;
 
     const bounds = map.getBounds();
     visibleOverviewStops = currentDataset.stops.filter((stop) =>
@@ -156,8 +161,12 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
     }
   }
 
-  function showNearbyLines(event) {
-    if (activeLineId || activeStopId || nearbyMode) return;
+  function handleMapClick(event) {
+    if (pickingPoint) {
+      map.panTo(event.latlng, { animate: false });
+      return;
+    }
+    if (activeLineId || activeStopId || nearbyMode || plannerMode) return;
     const nearby = networkRoutes.flatMap(({ line, traces }) => {
       const distances = traces.map((trace) => trace.closestLayerPoint(event.layerPoint)?.distance ?? Infinity);
       return Math.min(...distances) <= ROUTE_TOUCH_RADIUS ? [line] : [];
@@ -227,7 +236,7 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
   fit(ISLANDS_BOUNDS, 13);
   map.on('moveend', positionBadges);
   map.on('moveend', refreshOverviewStops);
-  map.on('click', showNearbyLines);
+  map.on('click', handleMapClick);
   map.on('dragstart zoomstart', () => { if (!framing) resizeFit = undefined; });
   const resizeObserver = new ResizeObserver(() => {
     map.invalidateSize();
@@ -262,7 +271,7 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
   function refreshBadges() {
     badgeLayer.clearLayers();
     badges = [];
-    if (activeLineId || activeStopId || nearbyMode) return;
+    if (activeLineId || activeStopId || nearbyMode || plannerMode || pickingPoint) return;
     for (const { line, candidates } of networkRoutes) {
       const width = Math.max(36, 14 + line.number.length * 8);
       const marker = createMapButtonMarker(candidates[0], {
@@ -277,7 +286,7 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
     positionBadges();
   }
 
-  function render(dataset, selection, userPosition, savedView) {
+  function render(dataset, selection, userPosition, savedView, plan) {
     const markerHadFocus = container.contains(document.activeElement)
       && document.activeElement.closest('.route-map-marker');
     selectedLayer.clearLayers();
@@ -297,6 +306,7 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
     activeStopId = selectedStop?.id ?? null;
     const nearby = selection.nearby;
     nearbyMode = Boolean(nearby);
+    plannerMode = Boolean(plan);
     if (userPosition) {
       L.circleMarker(toLatLng(userPosition), {
         renderer: positionRenderer,
@@ -307,9 +317,17 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
     }
     refreshOverviewStops();
     networkPane.classList.toggle('route-map-network-muted', Boolean(journey || selectedStop || nearby));
+    networkPane.classList.toggle('route-map-network-planner', plannerMode && !pickingPoint);
     refreshBadges();
 
-    if (journey) {
+    if (plan) {
+      const bounds = drawTripPlan(plan, {
+        paths: selectedLayer,
+        markers: stopLayer,
+        addNearbyStop: (stop) => drawStop(stopLayer, stop, false, () => onSelectStop(stop.id)),
+      });
+      fit(bounds, 16);
+    } else if (journey) {
       const bounds = L.latLngBounds([]);
       if (journey.coordinates) {
         const points = journey.coordinates.map(toLatLng);
@@ -366,6 +384,32 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
     if (markerHadFocus) container.focus({ preventScroll: true });
   }
 
+  function setPointPicking(active) {
+    pickingPoint = active;
+    container.classList.toggle('trip-map-picking', active);
+    networkPane.classList.toggle('route-map-network-planner', plannerMode && !active);
+    if (active) {
+      viewBeforePicking = getView();
+      resizeFit = undefined;
+      map.closePopup();
+      map.invalidateSize();
+      if (map.getZoom() < 13) map.setZoom(13, { animate: false });
+    }
+    refreshOverviewStops();
+    refreshBadges();
+  }
+
+  function getPointPickingView() {
+    return viewBeforePicking;
+  }
+
+  function cancelPointPicking() {
+    if (!viewBeforePicking) return;
+    const { center, zoom } = viewBeforePicking;
+    map.invalidateSize({ pan: false });
+    map.setView(center, zoom, { animate: false });
+  }
+
   function locateRouteStop(id) {
     const marker = journeyStopMarkers.get(id);
     if (!marker) return;
@@ -384,5 +428,5 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
   }
 
   const getView = () => ({ center: map.getCenter(), zoom: map.getZoom() });
-  return { render, locateRouteStop, getView, destroy };
+  return { render, locateRouteStop, getView, setPointPicking, getPointPickingView, cancelPointPicking, destroy };
 }

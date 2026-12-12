@@ -27,14 +27,15 @@ function findLines(lines, search) {
 
 export function LineBottomSheet({
   dialogRef, lines, stops, selectedLineId, selectedStopId, onSelectLine, onSelectStop, onClose,
-  comparisonMode, networkActive,
+  comparisonMode, networkActive, pointTarget, onChoosePoint, onPickPoint, onUseLocation, onRemoveOrigin,
 }) {
   const dragStart = useRef(null);
   const gridRef = useRef(null);
   const searchRef = useRef(null);
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState('lines');
-  const searchingStops = !comparisonMode && mode === 'stops';
+  const planTarget = comparisonMode ? null : pointTarget ?? (mode === 'destination' ? 'destination' : null);
+  const searchingStops = !comparisonMode && (mode === 'stops' || Boolean(planTarget));
   const search = query.trim().toUpperCase();
   const orderedLines = lines.toSorted((first, second) => numberOrder.compare(first.number, second.number));
   const visibleLines = searchingStops ? [] : findLines(orderedLines, search);
@@ -45,8 +46,18 @@ export function LineBottomSheet({
     dialogRef.current.close();
   }
 
-  function chooseStop(stopId) {
-    onSelectStop(stopId);
+  function chooseStop(stop) {
+    if (planTarget) {
+      if (!stop.coordinates) return;
+      onChoosePoint(planTarget, { stopId: stop.id, name: stop.name, coordinates: stop.coordinates });
+    } else {
+      onSelectStop(stop.id);
+    }
+    dialogRef.current.close();
+  }
+
+  function closeWithAction(action) {
+    action();
     dialogRef.current.close();
   }
 
@@ -68,7 +79,7 @@ export function LineBottomSheet({
     if (searchingStops) {
       const exact = visibleStops.filter((stop) => exactStopMatch(stop, query));
       const stop = exact.length === 1 ? exact[0] : visibleStops.length === 1 ? visibleStops[0] : undefined;
-      if (stop) chooseStop(stop.id);
+      if (stop) chooseStop(stop);
       return;
     }
     const line = visibleLines.find((item) => item.number.toUpperCase() === search) ??
@@ -130,15 +141,18 @@ export function LineBottomSheet({
       <Handle aria-hidden="true" onPointerDown={startDrag} onPointerMove={moveDrag}
         onPointerUp={finishDrag} onPointerCancel={finishDrag} onLostPointerCapture={finishDrag} />
       <SheetHeader>
-        <h2 id="line-dialog-title">{comparisonMode ? 'Escolher segunda linha' : 'Buscar no mapa'}</h2>
+        <h2 id="line-dialog-title">{comparisonMode ? 'Escolher segunda linha'
+          : pointTarget === 'origin' ? 'Definir partida'
+          : pointTarget === 'destination' ? 'Definir destino' : 'Buscar no mapa'}</h2>
         <CloseButton type="button" aria-label="Fechar" title="Fechar" onClick={() => dialogRef.current.close()}>
           <span aria-hidden="true">×</span>
         </CloseButton>
       </SheetHeader>
-      {!comparisonMode && (
+      {!comparisonMode && !pointTarget && (
         <SearchModes role="group" aria-label="Tipo de busca">
-          <button type="button" aria-pressed={!searchingStops} onClick={() => chooseMode('lines')}>Linhas</button>
-          <button type="button" aria-pressed={searchingStops} onClick={() => chooseMode('stops')}>Paradas</button>
+          <button type="button" aria-pressed={mode === 'lines'} onClick={() => chooseMode('lines')}>Linhas</button>
+          <button type="button" aria-pressed={mode === 'stops'} onClick={() => chooseMode('stops')}>Paradas</button>
+          <button type="button" aria-pressed={mode === 'destination'} onClick={() => chooseMode('destination')}>Destino</button>
         </SearchModes>
       )}
       <SearchField>
@@ -155,7 +169,18 @@ export function LineBottomSheet({
           )}
         </div>
       </SearchField>
-      {!comparisonMode && (
+      {planTarget && (
+        <NetworkOption $pointActions>
+          <LineOption type="button" onClick={() => closeWithAction(() => onPickPoint(planTarget))}>Marcar no mapa</LineOption>
+          {planTarget === 'origin' && (
+            <LineOption type="button" onClick={() => closeWithAction(onUseLocation)}>Usar minha localização</LineOption>
+          )}
+          {planTarget === 'origin' && onRemoveOrigin && (
+            <LineOption type="button" onClick={() => closeWithAction(onRemoveOrigin)}>Remover partida</LineOption>
+          )}
+        </NetworkOption>
+      )}
+      {!comparisonMode && !planTarget && (
         <NetworkOption>
           <LineOption type="button" aria-pressed={networkActive}
             onClick={() => chooseLine(null)}>
@@ -168,7 +193,7 @@ export function LineBottomSheet({
           <EmptyResult role="status">Nenhuma parada encontrada.</EmptyResult>}
         {visibleStops.map((stop) => (
           <StopOption type="button" key={stop.id} aria-pressed={selectedStopId === stop.id}
-            onClick={() => chooseStop(stop.id)}>
+            disabled={Boolean(planTarget && !stop.coordinates)} onClick={() => chooseStop(stop)}>
             <strong>{stop.name}</strong>
             <span>{stop.id}{stop.coordinates ? '' : ' · Localização indisponível'}</span>
           </StopOption>

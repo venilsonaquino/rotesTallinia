@@ -1,11 +1,12 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { findStopServices } from '../data/stop-search.js';
 import { LineBottomSheet } from './line-bottom-sheet.jsx';
 import { JourneyStops } from './journey-stops.jsx';
 import { ShareRouteLink } from './share-route-link.jsx';
+import { MapPointPicker, TripPlanner } from './trip-planner.jsx';
 import {
   RouteHeader, LineChip, MenuToggle, ComparisonAction, DirectionSelect, FieldLabel,
-  LineSelector, Notice, Panel, ReturnActions, SearchIcon, ServiceButton, StopServices,
+  DestinationButton, LineSelector, NetworkSearch, Notice, Panel, ReturnActions, SearchIcon, ServiceButton, StopServices,
 } from './route-panel.styles.js';
 
 function DirectionPicker({ line, journeyId, label, onSelect, stopsById }) {
@@ -28,12 +29,16 @@ export function RoutePanel({
   onSelectLine, onSelectJourney, onSelectStop,
   restoreRouteLabel, onRestoreComparison, canRestoreNearby, onRestoreNearby,
   comparisonLine, comparisonJourneyId, onSelectComparisonLine, onSelectComparisonJourney, onRemoveComparison,
+  planner, pickingPoint, planningActions, plannerLocationMessage,
 }) {
   const dialogRef = useRef(null);
   const lineSelectorRef = useRef(null);
   const comparisonSelectorRef = useRef(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [choosingComparison, setChoosingComparison] = useState(false);
+  const [pointTarget, setPointTarget] = useState(null);
+  const openerRef = useRef(null);
+  const wasPicking = useRef(false);
   const [expandedStopsLine, setExpandedStopsLine] = useState(null);
   const [actionsForJourney, setActionsForJourney] = useState(null);
   const menuRef = useRef(null);
@@ -41,35 +46,56 @@ export function RoutePanel({
   const services = selectedStop ? findStopServices(catalog.lines, selectedStop.id) : [];
   const journey = selectedLine?.journeys.find((item) => item.id === journeyId);
   const comparisonJourney = comparisonLine?.journeys.find((item) => item.id === comparisonJourneyId);
-  const networkActive = !selectedLine && !selectedStop && !nearbyStops;
+  const networkActive = !selectedLine && !selectedStop && !nearbyStops && !planner;
   const stopsById = new Map(catalog.stops.map((stop) => [stop.id, stop]));
 
-  function openLines(comparison = false) {
+  useEffect(() => {
+    if (wasPicking.current && !pickingPoint && !planner) lineSelectorRef.current?.focus();
+    wasPicking.current = Boolean(pickingPoint);
+  }, [pickingPoint, planner]);
+
+  function openLines(comparison = false, target = null) {
+    openerRef.current = document.activeElement;
+    if (target) planningActions.onEditPoint();
     setChoosingComparison(comparison);
+    setPointTarget(target);
     dialogRef.current.showModal();
     setDialogOpen(true);
   }
 
-  return (
-    <Panel aria-label="Seleção de rotas">
-      {!selectedLine && <LineSelector
-        ref={lineSelectorRef}
-        $search={networkActive}
-        type="button"
-        aria-haspopup="dialog"
-        aria-controls="line-dialog"
-        aria-expanded={dialogOpen && !choosingComparison}
-        onClick={() => openLines()}
-      >
-        {networkActive ? (
-          <><SearchIcon aria-hidden="true" /><span>Buscar linha ou parada</span></>
-        ) : (
-          <>
-            <FieldLabel>{selectedStop ? `Parada · ${selectedStop.id}` : 'Linha ou parada'}</FieldLabel>
-            <span>{selectedStop?.name ?? 'Paradas próximas'}</span>
-          </>
+  const routeSelection = (
+    <>
+      {!selectedLine && <NetworkSearch>
+        <LineSelector
+          ref={lineSelectorRef}
+          $search={networkActive}
+          type="button"
+          aria-haspopup="dialog"
+          aria-controls="line-dialog"
+          aria-expanded={dialogOpen && !choosingComparison && !pointTarget}
+          onClick={() => openLines()}
+        >
+          {networkActive ? (
+            <><SearchIcon aria-hidden="true" /><span>Buscar linha ou parada</span></>
+          ) : (
+            <>
+              <FieldLabel>{selectedStop ? `Parada · ${selectedStop.id}` : 'Linha ou parada'}</FieldLabel>
+              <span>{selectedStop?.name ?? 'Paradas próximas'}</span>
+            </>
+          )}
+        </LineSelector>
+        {networkActive && (
+          <DestinationButton type="button" aria-haspopup="dialog" aria-controls="line-dialog"
+            aria-expanded={dialogOpen && pointTarget === 'destination'} onClick={() => openLines(false, 'destination')}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
+              strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" />
+              <circle cx="12" cy="10" r="2.5" />
+            </svg>
+            Destino
+          </DestinationButton>
         )}
-      </LineSelector>}
+      </NetworkSearch>}
       {selectedLine && (
         <RouteHeader>
           <LineChip ref={lineSelectorRef} type="button" aria-label={`Linha ou parada ${selectedLine.number}`}
@@ -191,6 +217,23 @@ export function RoutePanel({
       {catalog.illustrative && <Notice>Dados ilustrativos · consulte os percursos oficiais antes de viajar.</Notice>}
       {journey?.coordinates === null &&
         <Notice>Traçado indisponível para este sentido.</Notice>}
+    </>
+  );
+
+  let content = routeSelection;
+  if (pickingPoint) {
+    content = <MapPointPicker target={pickingPoint} onConfirm={planningActions.onConfirmPoint}
+      onCancel={planningActions.onCancelPoint} />;
+  } else if (planner) {
+    content = <TripPlanner planner={planner} onEdit={(target) => openLines(false, target)}
+      onClose={planningActions.onClose} onRadius={planningActions.onRadius}
+      onService={planningActions.onService} onOption={planningActions.onOption}
+      locationMessage={plannerLocationMessage} />;
+  }
+
+  return (
+    <Panel aria-label="Seleção de rotas">
+      {content}
       <LineBottomSheet
         dialogRef={dialogRef}
         lines={choosingComparison ? catalog.lines.filter((line) => line.id !== selectedLine?.id) : catalog.lines}
@@ -201,10 +244,18 @@ export function RoutePanel({
         networkActive={networkActive}
         onSelectLine={choosingComparison ? onSelectComparisonLine : onSelectLine}
         onSelectStop={onSelectStop}
+        pointTarget={pointTarget}
+        onChoosePoint={planningActions.onChoosePoint}
+        onPickPoint={planningActions.onPickPoint}
+        onUseLocation={planningActions.onUseLocation}
+        onRemoveOrigin={planner?.origin ? planningActions.onRemoveOrigin : undefined}
         onClose={() => {
           setDialogOpen(false);
           setChoosingComparison(false);
-          (choosingComparison ? comparisonSelectorRef.current ?? menuRef.current : lineSelectorRef.current)?.focus();
+          setPointTarget(null);
+          const opener = openerRef.current;
+          if (opener?.isConnected && !pickingPoint) opener.focus();
+          else if (!pickingPoint) (choosingComparison ? comparisonSelectorRef.current ?? menuRef.current : lineSelectorRef.current)?.focus();
         }}
       />
     </Panel>

@@ -69,6 +69,27 @@ export const LineSelector = styled.button`
   `}
 `;
 
+export const NetworkSearch = styled.div`
+  display: flex;
+  gap: 0.45rem;
+
+  > :first-child { min-width: 0; }
+`;
+
+export const DestinationButton = styled.button`
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.45rem 0.65rem;
+  border: 0;
+  border-radius: 1.65rem;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-weight: 650;
+  font-size: 0.85rem;
+`;
+
 export const SearchIcon = styled.span`
   position: relative;
   width: 0.95rem;

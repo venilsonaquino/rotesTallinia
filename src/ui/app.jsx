@@ -6,11 +6,13 @@ import { defaultJourney } from '../data/route-journey.js';
 import { AppFrame, BaseMapNotice, HistoryControls, LocationControl, MapRegion, Status, Title } from './app.styles.js';
 import { RouteMapView } from './route-map-view.jsx';
 import { RoutePanel } from './route-panel.jsx';
+import { Crosshair } from './trip-planner.styles.js';
 import { useMapHistory } from './use-map-history.js';
+import { useTripPlanning } from './use-trip-planning.js';
 
 const NETWORK = {
   lineId: null, journeyId: null, stopId: null, nearby: null, comparison: null, returnToComparison: null,
-  returnToNearby: null,
+  returnToNearby: null, plan: null,
 };
 const LOCATION_ERRORS = {
   1: 'Permita o acesso à localização no navegador para ver as paradas próximas.',
@@ -61,6 +63,10 @@ export function App() {
     setLocating(false);
     setLocationMessage('');
   }, []);
+
+  const { planner, pickingPoint, actions: planningActions } = useTripPlanning({
+    catalog, plan: selection.plan, network: NETWORK, setSelection, mapRef, onInteract: clearLocationRequest,
+  });
 
   const selectLine = useCallback((lineId, journeyId) => {
     clearLocationRequest();
@@ -151,7 +157,7 @@ export function App() {
     setRouteStopRequest({ ...stop, selection });
   }
 
-  function locateUser() {
+  function locateUser(forOrigin = false) {
     if (!navigator.geolocation || !window.isSecureContext) {
       setLocationMessage('A localização requer um navegador compatível e uma página segura (HTTPS).');
       return;
@@ -163,6 +169,11 @@ export function App() {
     navigator.geolocation.getCurrentPosition(({ coords }) => {
       if (requestId !== locationRequest.current) return;
       const coordinates = [coords.longitude, coords.latitude];
+      if (forOrigin) {
+        setUserPosition(coordinates);
+        planningActions.onChoosePoint('origin', { name: 'Minha localização', coordinates });
+        return;
+      }
       const stops = findNearbyStops(catalog.stops, coordinates);
       setLocating(false);
       if (stops.length) {
@@ -189,19 +200,23 @@ export function App() {
   }
 
   return (
-    <AppFrame>
+    <AppFrame onKeyDown={(event) => {
+      if (pickingPoint && event.key === 'Escape') planningActions.onCancelPoint();
+    }}>
       <MapRegion aria-labelledby="page-title">
         <Title id="page-title">Rotas de Malta</Title>
         <RouteMapView catalog={catalog} selection={selection} focusedRouteStop={focusedRouteStop}
           mapRef={mapRef} savedView={view}
           userPosition={userPosition}
+          planner={planner} pickingPoint={pickingPoint}
           onSelectLine={selectLine} onSelectStop={selectStop} onBaseMapError={setBaseMapFailed} />
+        {pickingPoint && <Crosshair aria-hidden="true" $origin={pickingPoint === 'origin'}>+</Crosshair>}
         <BaseMapNotice aria-live="polite">
           {baseMapFailed && 'Mapa-base indisponível total ou parcialmente. Você ainda pode selecionar linhas e paradas.'}
         </BaseMapNotice>
-        {catalog && (
+        {catalog && !pickingPoint && !planner && (
           <LocationControl>
-            <button type="button" onClick={locateUser} disabled={locating}
+            <button type="button" onClick={() => locateUser()} disabled={locating}
               aria-label={locating ? 'Buscando localização…' : 'Usar minha localização'}
               title={locating ? 'Buscando localização…' : 'Usar minha localização'}>
               <span aria-hidden="true" />
@@ -209,7 +224,7 @@ export function App() {
             <div role="status">{locationMessage}</div>
           </LocationControl>
         )}
-        {catalog && (canGoBack || canGoForward) && (
+        {catalog && !pickingPoint && (canGoBack || canGoForward) && (
           <HistoryControls aria-label="Histórico do mapa">
             <button type="button" aria-label="Voltar" title="Voltar" disabled={!canGoBack}
               onClick={() => moveHistory(-1)}>‹</button>
@@ -240,6 +255,10 @@ export function App() {
           onSelectLine={selectLine}
           onSelectStop={selectStop}
           onSelectJourney={selectJourney}
+          planner={planner}
+          pickingPoint={pickingPoint}
+          planningActions={{ ...planningActions, onUseLocation: () => locateUser(true) }}
+          plannerLocationMessage={locating ? 'Buscando localização…' : locationMessage}
         />
       ) : (
         <Status role={loadFailed ? 'alert' : 'status'}>

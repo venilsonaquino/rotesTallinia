@@ -2,7 +2,10 @@ import React, { useEffect, useRef } from 'react';
 import { createRouteMap } from '../map/route-map.js';
 import { MapSurface } from '../map/route-map.styles.js';
 
-export function RouteMapView({ catalog, selection, focusedRouteStop, userPosition, onSelectLine, onSelectStop, onBaseMapError, mapRef, savedView }) {
+export function RouteMapView({
+  catalog, selection, focusedRouteStop, userPosition, onSelectLine, onSelectStop, onBaseMapError,
+  mapRef, savedView, planner, pickingPoint,
+}) {
   const containerRef = useRef(null);
   const selectLineRef = useRef(onSelectLine);
   const selectStopRef = useRef(onSelectStop);
@@ -27,8 +30,12 @@ export function RouteMapView({ catalog, selection, focusedRouteStop, userPositio
   }, [onBaseMapError, mapRef]);
 
   useEffect(() => {
-    if (catalog) mapRef.current.render(catalog, selection, userPosition, savedView);
-  }, [catalog, selection, userPosition, savedView, mapRef]);
+    if (catalog) mapRef.current.render(catalog, selection, userPosition, savedView, planner);
+  }, [catalog, selection, userPosition, savedView, mapRef, planner]);
+
+  useEffect(() => {
+    mapRef.current.setPointPicking(Boolean(pickingPoint));
+  }, [mapRef, pickingPoint]);
 
   useEffect(() => {
     if (focusedRouteStop) mapRef.current.locateRouteStop(focusedRouteStop.id);

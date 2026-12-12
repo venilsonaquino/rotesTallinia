@@ -83,6 +83,32 @@ export const MapSurface = styled.div`
   }
 
   .route-map-network-muted { opacity: 0.38; }
+  .route-map-network-planner { opacity: 0.19; }
+
+  &.trip-map-picking .route-map-marker,
+  &.trip-map-picking .route-map-marker button,
+  &.trip-map-picking .trip-map-marker {
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .trip-map-pin {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: #153139;
+    color: #fff;
+    box-shadow: 0 1px 5px #15313955;
+    font-size: 0.9rem;
+    font-weight: 750;
+  }
+
+  .trip-map-pin-destination { background: #a42d51; }
+  .trip-map-pin-origin { background: #245ac4; }
+  .trip-map-pin-transfer { background: #7839a6; }
 
   .route-map-line-list {
     display: grid;

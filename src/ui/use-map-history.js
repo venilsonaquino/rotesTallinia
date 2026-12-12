@@ -8,8 +8,8 @@ export function useMapHistory(initialSelection, mapRef) {
   const [history, setHistory] = useState(() => initialHistory(initialSelection));
   const { entries, index } = history;
 
-  const setSelection = useCallback((update) => {
-    const view = mapRef.current?.getView();
+  const setSelection = useCallback((update, previousView) => {
+    const view = previousView ?? mapRef.current?.getView();
     setHistory((current) => {
       const { entries, index } = current;
       const selection = entries[index].selection;

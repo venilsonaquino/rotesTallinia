@@ -12,12 +12,16 @@ function distanceMeters([longitude, latitude], [stopLongitude, stopLatitude]) {
   return 2 * EARTH_RADIUS_METERS * Math.asin(Math.sqrt(Math.min(1, haversine)));
 }
 
-export function findNearbyStops(stops, coordinates) {
+export function stopsWithinRadius(stops, coordinates, radius) {
   const nearby = [];
   for (const stop of stops) {
     if (!stop.coordinates) continue;
     const distance = distanceMeters(coordinates, stop.coordinates);
-    if (distance <= NEARBY_RADIUS_METERS) nearby.push({ stop, distance });
+    if (distance <= radius) nearby.push({ stop, distance });
   }
-  return nearby.sort((a, b) => a.distance - b.distance).slice(0, MAX_NEARBY_STOPS);
+  return nearby.sort((a, b) => a.distance - b.distance);
+}
+
+export function findNearbyStops(stops, coordinates) {
+  return stopsWithinRadius(stops, coordinates, NEARBY_RADIUS_METERS).slice(0, MAX_NEARBY_STOPS);
 }

@@ -140,7 +140,7 @@ export const SearchField = styled.div`
 
 export const SearchModes = styled.div`
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 0.25rem;
   margin: 0 max(1rem, env(safe-area-inset-right)) 0.75rem max(1rem, env(safe-area-inset-left));
   padding: 0.25rem;
@@ -195,6 +195,12 @@ export const EmptyResult = styled.p`
 export const NetworkOption = styled.div`
   padding: 0.25rem max(1rem, env(safe-area-inset-right)) 0.75rem max(1rem, env(safe-area-inset-left));
   border-bottom: 1px solid var(--color-border);
+  ${({ $pointActions }) => $pointActions && `
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    button { width: auto; padding-inline: 0.75rem; }
+  `}
 
   @media ${SHORT_LANDSCAPE} {
     grid-column: 2;
@@ -244,6 +250,8 @@ export const StopOption = styled(LineOption)`
   gap: 0.2rem;
   padding: 0.55rem 0.75rem;
   text-align: left;
+
+  &:disabled { cursor: default; opacity: 0.65; }
 
   span {
     color: var(--color-muted);
