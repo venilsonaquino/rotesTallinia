@@ -15,7 +15,7 @@ Abra o endereço que o Vite imprimir no terminal. Use `npm run build` para gerar
 
 ## Publicar no GitHub Pages
 
-No repositório, abra **Settings → Pages** e selecione **GitHub Actions** como fonte de publicação. O workflow em `.github/workflows/pages.yml` compila e publica o site após um push para `main`. Também pode ser iniciado na aba **Actions**. O endereço publicado aparece na etapa de deploy.
+No repositório, abra **Settings → Pages** e selecione **GitHub Actions** como fonte de publicação. O workflow em `.github/workflows/pages.yml` compila e publica o site após um push para `master`. Também pode ser iniciado na aba **Actions**. O endereço publicado aparece na etapa de deploy.
 
 O build usa caminhos relativos, por isso funciona na raiz ou na pasta do repositório. O catálogo JSON é copiado para `dist/data/routes.json` durante a compilação.
 

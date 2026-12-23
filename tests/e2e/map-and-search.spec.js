@@ -234,7 +234,7 @@ test('Xintill abre a variante com traçado da linha 81 e permite voltar ao traje
   await expect(page.getByRole('combobox')).toHaveValue('81-1-1');
   await page.getByText('Paradas do trajeto', { exact: true }).click();
   await page.getByRole('button', { name: 'Parada Xintill', exact: true }).press('Enter');
-  await page.getByRole('button', { name: 'Voltar ao trajeto' }).click();
+  await page.getByRole('button', { name: 'Voltar à rota' }).click();
   await expect(page.getByRole('combobox')).toHaveValue('81-1-1');
   await expect(page.locator('details[open]')).toBeVisible();
 });

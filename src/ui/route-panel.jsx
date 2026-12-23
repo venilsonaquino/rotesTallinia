@@ -4,6 +4,8 @@ import { LineBottomSheet } from './line-bottom-sheet.jsx';
 import { JourneyStops } from './journey-stops.jsx';
 import { ShareRouteLink } from './share-route-link.jsx';
 import { MapPointPicker, TripPlanner } from './trip-planner.jsx';
+import { LocationFeedback } from './travel.jsx';
+import { TravelAction, TravelHeading, TextAction } from './travel.styles.js';
 import {
   RouteHeader, LineChip, MenuToggle, ComparisonAction, DirectionSelect, FieldLabel,
   DestinationButton, LineSelector, NetworkSearch, Notice, Panel, ReturnActions, SearchIcon, ServiceButton, StopServices,
@@ -30,6 +32,7 @@ export function RoutePanel({
   restoreRouteLabel, onRestoreComparison, canRestoreNearby, onRestoreNearby,
   comparisonLine, comparisonJourneyId, onSelectComparisonLine, onSelectComparisonJourney, onRemoveComparison,
   planner, pickingPoint, planningActions, plannerLocationMessage,
+  location, onRetryLocation, onNearby, nearbyPending, nearbyMessage, onTrack, travelPanel, returnTravelLabel, onReturnTravel,
 }) {
   const dialogRef = useRef(null);
   const lineSelectorRef = useRef(null);
@@ -42,6 +45,9 @@ export function RoutePanel({
   const [expandedStopsLine, setExpandedStopsLine] = useState(null);
   const [actionsForJourney, setActionsForJourney] = useState(null);
   const menuRef = useRef(null);
+  const trackButtonRef = useRef(null);
+  const returnTravelButtonRef = useRef(null);
+  const hadTravel = useRef(false);
   const actionsOpen = Boolean(journeyId && actionsForJourney === journeyId);
   const services = selectedStop ? findStopServices(catalog.lines, selectedStop.id) : [];
   const journey = selectedLine?.journeys.find((item) => item.id === journeyId);
@@ -53,6 +59,13 @@ export function RoutePanel({
     if (wasPicking.current && !pickingPoint && !planner) lineSelectorRef.current?.focus();
     wasPicking.current = Boolean(pickingPoint);
   }, [pickingPoint, planner]);
+
+  useEffect(() => {
+    if (hadTravel.current && !travelPanel) {
+      (returnTravelButtonRef.current ?? trackButtonRef.current ?? lineSelectorRef.current)?.focus({ preventScroll: true });
+    }
+    hadTravel.current = Boolean(travelPanel);
+  }, [Boolean(travelPanel)]);
 
   function openLines(comparison = false, target = null) {
     openerRef.current = document.activeElement;
@@ -80,7 +93,7 @@ export function RoutePanel({
           ) : (
             <>
               <FieldLabel>{selectedStop ? `Parada · ${selectedStop.id}` : 'Linha ou parada'}</FieldLabel>
-              <span>{selectedStop?.name ?? 'Paradas próximas'}</span>
+              <span>{selectedStop?.name ?? 'Paradas perto de mim'}</span>
             </>
           )}
         </LineSelector>
@@ -117,7 +130,7 @@ export function RoutePanel({
               onRestoreNearby();
               lineSelectorRef.current.focus();
             }}>
-              Voltar às paradas próximas
+              Voltar às paradas perto de mim
             </ComparisonAction>
           )}
           {restoreRouteLabel && (
@@ -172,6 +185,7 @@ export function RoutePanel({
           }} />
         </ReturnActions>
       )}
+      {journey && <TravelAction ref={trackButtonRef} type="button" $primary onClick={onTrack}>Acompanhar rota</TravelAction>}
       {journey && (
         <JourneyStops journey={journey} stops={catalog.stops}
           open={expandedStopsLine === selectedLine.id}
@@ -181,8 +195,14 @@ export function RoutePanel({
       )}
       {nearbyStops && (
         <StopServices aria-labelledby="nearby-stops-title">
-          <h2 id="nearby-stops-title">Paradas próximas</h2>
-          <ul>
+          <TravelHeading>
+            <h2 id="nearby-stops-title">Paradas perto de mim</h2>
+            <TextAction type="button" onClick={() => onNearby(true)} disabled={nearbyPending}>Atualizar</TextAction>
+          </TravelHeading>
+          <Notice>Até 1 km · Distância aproximada em linha reta</Notice>
+          {!nearbyStops.length && <><Notice role="status">Nenhuma parada encontrada em até 1 km.</Notice>
+            <TravelAction type="button" onClick={() => openLines()}>Buscar linha ou parada</TravelAction></>}
+          {!!nearbyStops.length && <ul aria-label="Resultados de proximidade">
             {nearbyStops.map(({ stop, distance }) => (
               <li key={stop.id}>
                 <ServiceButton type="button" onClick={() => onSelectStop(stop.id)}>
@@ -192,9 +212,14 @@ export function RoutePanel({
                 </ServiceButton>
               </li>
             ))}
-          </ul>
+          </ul>}
         </StopServices>
       )}
+      {!nearbyStops && <TravelAction type="button" $soft={!networkActive} $primary={networkActive}
+        onClick={() => onNearby(false)} disabled={nearbyPending}>Paradas perto de mim</TravelAction>}
+      {nearbyPending && <Notice role="status">Obtendo localização para encontrar paradas…</Notice>}
+      {nearbyMessage && <Notice role="status">{nearbyMessage}</Notice>}
+      <LocationFeedback location={location} onRetry={onRetryLocation} />
       {selectedStop && (
         <StopServices aria-labelledby="stop-services-title">
           <h2 id="stop-services-title">Linhas nesta parada</h2>
@@ -230,9 +255,11 @@ export function RoutePanel({
       onService={planningActions.onService} onOption={planningActions.onOption}
       locationMessage={plannerLocationMessage} />;
   }
+  if (travelPanel) content = travelPanel;
 
   return (
     <Panel aria-label="Seleção de rotas">
+      {!travelPanel && returnTravelLabel && !pickingPoint && <TravelAction ref={returnTravelButtonRef} type="button" $soft onClick={onReturnTravel}>{returnTravelLabel}</TravelAction>}
       {content}
       <LineBottomSheet
         dialogRef={dialogRef}

@@ -24,16 +24,10 @@ export const Panel = styled.section`
   background: var(--color-surface);
   border-radius: 1.25rem 1.25rem 0 0;
 
-  @media (min-width: 40rem) {
-    max-width: 32rem;
-    margin-inline: auto;
+  @media (min-width: 47.5rem), (orientation: landscape) and (min-width: 35rem) and (max-height: 38.75rem) {
     padding-inline: 1.25rem;
-  }
-
-  @media (orientation: landscape) and (min-width: 32rem) and (max-height: 36rem) {
-    max-width: none;
     border-radius: 0;
-    padding-inline: 0.75rem;
+    box-shadow: -2px 0 18px #15313914;
   }
 `;
 

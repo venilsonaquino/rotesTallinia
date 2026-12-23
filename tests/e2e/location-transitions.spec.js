@@ -2,22 +2,25 @@ import { expect, selector, sheet, test } from './helpers.js';
 
 const routeLink = '/?linha=13&sentido=13-0-0';
 const comparisonLink = routeLink + '&comparar=13A&sentidoComparado=13A-1-0';
-const nearby = (page) => page.getByRole('region', { name: 'Paradas próximas' });
+const nearby = (page) => page.getByRole('region', { name: 'Paradas perto de mim' });
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     const callbacks = [];
+    navigator.geolocation.watchPosition = () => 1;
+    navigator.geolocation.clearWatch = () => {};
     navigator.geolocation.getCurrentPosition = (success) => callbacks.push(success);
     window.resolveTestLocation = () => {
-      callbacks.shift()({ coords: { latitude: 35.8944095, longitude: 14.5086423 } });
+      callbacks.shift()({ coords: { latitude: 35.8944095, longitude: 14.5086423, accuracy: 10 } });
     };
     window.testLocationRequestCount = () => callbacks.length;
   });
 });
 
 async function requestLocation(page) {
-  await page.getByRole('button', { name: 'Usar minha localização' }).click();
-  await expect(page.getByRole('button', { name: 'Buscando localização…' })).toBeDisabled();
+  const button = page.getByRole('button', { name: 'Paradas perto de mim', exact: true });
+  await button.click();
+  await expect(button).toBeDisabled();
 }
 
 async function resolveLocation(page) {
@@ -60,16 +63,16 @@ test('volta à lista próxima da parada ou do serviço usando o mesmo resultado'
   await page.goto('/');
   await requestLocation(page);
   await resolveLocation(page);
-  const entries = nearby(page).getByRole('button');
+  const entries = nearby(page).getByRole('list', { name: 'Resultados de proximidade' }).getByRole('button');
   await expect(entries).toHaveCount(8);
   const previous = await entries.allTextContents();
   await entries.first().click();
-  await page.getByRole('button', { name: 'Voltar às paradas próximas' }).click();
+  await page.getByRole('button', { name: 'Voltar às paradas perto de mim' }).click();
   await expect(entries).toHaveText(previous);
   await entries.first().click();
   await page.getByRole('button', { name: 'Linha 13A para San Giljan' }).click();
   await expect(page.getByRole('combobox')).toHaveValue('13A-0-0');
-  await page.getByRole('button', { name: 'Voltar às paradas próximas' }).click();
+  await page.getByRole('button', { name: 'Voltar às paradas perto de mim' }).click();
   await expect(entries).toHaveText(previous);
   expect(await page.evaluate(() => window.testLocationRequestCount())).toBe(0);
 });
@@ -84,7 +87,7 @@ test('resposta com a busca aberta preserva a consulta e não marca a rede como a
   await expect(network).toHaveAttribute('aria-pressed', 'false');
   await expect(sheet(page).getByRole('searchbox')).toHaveValue('13');
   await sheet(page).getByRole('button', { name: 'Fechar', exact: true }).click();
-  await expect(selector(page)).toContainText('Paradas próximas');
+  await expect(selector(page)).toContainText('Paradas perto de mim');
   await selector(page).click();
   await network.click();
   await expect(selector(page)).toContainText('Buscar linha ou parada');

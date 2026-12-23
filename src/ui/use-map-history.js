@@ -8,7 +8,7 @@ export function useMapHistory(initialSelection, mapRef) {
   const [history, setHistory] = useState(() => initialHistory(initialSelection));
   const { entries, index } = history;
 
-  const setSelection = useCallback((update, previousView) => {
+  const setSelection = useCallback((update, previousView, nextView = null) => {
     const view = previousView ?? mapRef.current?.getView();
     setHistory((current) => {
       const { entries, index } = current;
@@ -16,14 +16,22 @@ export function useMapHistory(initialSelection, mapRef) {
       const next = typeof update === 'function' ? update(selection) : update;
       if (next === selection || Object.keys(next).every((key) => next[key] === selection[key])) return current;
       return {
-        entries: [...entries.slice(0, index), { selection, view }, { selection: next, view: null }],
+        entries: [...entries.slice(0, index), { selection, view }, { selection: next, view: nextView }],
         index: index + 1,
       };
     });
   }, [mapRef]);
 
-  function move(delta) {
+  function rememberView() {
     const view = mapRef.current?.getView();
+    setHistory((current) => ({
+      ...current,
+      entries: current.entries.map((entry, position) => position === current.index ? { ...entry, view } : entry),
+    }));
+  }
+
+  function move(delta, previousView) {
+    const view = previousView ?? mapRef.current?.getView();
     setHistory((current) => {
       const index = current.index + delta;
       if (!current.entries[index]) return current;
@@ -33,7 +41,7 @@ export function useMapHistory(initialSelection, mapRef) {
   }
 
   return {
-    ...entries[index], setSelection, move,
+    ...entries[index], setSelection, move, rememberView,
     reset: (selection) => setHistory(initialHistory(selection)),
     canGoBack: index > 0,
     canGoForward: index < entries.length - 1,

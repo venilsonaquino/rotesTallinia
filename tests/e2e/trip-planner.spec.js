@@ -103,15 +103,17 @@ test('marcação manual preserva o destino ao cancelar e impede escolher parada 
 test('GPS usa A e uma resposta tardia respeita a escolha manual mais recente', async ({ page }) => {
   await page.addInitScript(() => {
     let response;
+    navigator.geolocation.watchPosition = () => 1;
+    navigator.geolocation.clearWatch = () => {};
     navigator.geolocation.getCurrentPosition = (success) => { response = success; };
-    window.resolvePlannerLocation = ({ latitude, longitude }) => response({ coords: { latitude, longitude } });
+    window.resolvePlannerLocation = ({ latitude, longitude }) => response({ coords: { latitude, longitude, accuracy: 10 } });
   });
   await selectCaghaq(page);
   const setOrigin = () => planner(page).getByRole('button', { name: 'Definir partida', exact: true }).click();
   const useLocation = () => sheet(page).getByRole('button', { name: 'Usar minha localização', exact: true }).click();
   await setOrigin();
   await useLocation();
-  await expect(planner(page).getByText('Buscando localização…')).toBeVisible();
+  await expect(planner(page).getByText('Obtendo localização…')).toBeVisible();
   await setOrigin();
   await chooseStop(page, 'Xintill', '2511');
   const coords = { latitude: 35.8944095, longitude: 14.5086423 };
@@ -119,7 +121,6 @@ test('GPS usa A e uma resposta tardia respeita a escolha manual mais recente', a
   await expect(planner(page).getByRole('button', { name: 'Alterar partida: Xintill' })).toBeVisible();
   await planner(page).getByRole('button', { name: 'Alterar partida: Xintill' }).click();
   await useLocation();
-  await page.evaluate((position) => window.resolvePlannerLocation(position), coords);
   await expect(planner(page).getByRole('button', { name: 'Alterar partida: Minha localização' })).toBeVisible();
   await expect(pin(page, 'origin')).toBeInViewport();
   await expect(pin(page, 'destination')).toBeInViewport();

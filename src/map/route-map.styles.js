@@ -85,6 +85,9 @@ export const MapSurface = styled.div`
   .route-map-network-muted { opacity: 0.38; }
   .route-map-network-planner { opacity: 0.19; }
 
+  .route-map-tracking-pane { z-index: 610; pointer-events: none; }
+  .route-map-position-pane { z-index: 620; pointer-events: none; }
+
   &.trip-map-picking .route-map-marker,
   &.trip-map-picking .route-map-marker button,
   &.trip-map-picking .trip-map-marker {

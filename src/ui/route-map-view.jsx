@@ -3,8 +3,8 @@ import { createRouteMap } from '../map/route-map.js';
 import { MapSurface } from '../map/route-map.styles.js';
 
 export function RouteMapView({
-  catalog, selection, focusedRouteStop, userPosition, onSelectLine, onSelectStop, onBaseMapError,
-  mapRef, savedView, planner, pickingPoint,
+  catalog, selection, focusedRouteStop, location, onSelectLine, onSelectStop, onBaseMapError,
+  mapRef, savedView, planner, pickingPoint, trackingTarget, followTravel,
 }) {
   const containerRef = useRef(null);
   const selectLineRef = useRef(onSelectLine);
@@ -30,8 +30,20 @@ export function RouteMapView({
   }, [onBaseMapError, mapRef]);
 
   useEffect(() => {
-    if (catalog) mapRef.current.render(catalog, selection, userPosition, savedView, planner);
-  }, [catalog, selection, userPosition, savedView, mapRef, planner]);
+    if (catalog) mapRef.current.render(catalog, selection, savedView, planner);
+  }, [catalog, selection, savedView, mapRef, planner]);
+
+  useEffect(() => {
+    mapRef.current.updateUserPosition(location);
+  }, [location.fix, location.status, mapRef]);
+
+  useEffect(() => {
+    mapRef.current.setTrackingTarget(trackingTarget);
+  }, [trackingTarget, mapRef]);
+
+  useEffect(() => {
+    mapRef.current.setFollow(followTravel);
+  }, [followTravel, mapRef]);
 
   useEffect(() => {
     mapRef.current.setPointPicking(Boolean(pickingPoint));

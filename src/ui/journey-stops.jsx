@@ -1,7 +1,7 @@
 import React from 'react';
 import { JourneyStopList, JourneyStopsPanel, StopPosition, JourneyStopButton } from './journey-stops.styles.js';
 
-export function JourneyStops({ journey, stops, focusedStop, onLocate, open, onToggle, title = 'Paradas do trajeto' }) {
+export function JourneyStops({ journey, stops, focusedStop, onLocate, open, onToggle, title = 'Paradas do trajeto', nextIndex, children }) {
   const stopsById = new Map(stops.map((stop) => [stop.id, stop]));
 
   return (
@@ -18,7 +18,7 @@ export function JourneyStops({ journey, stops, focusedStop, onLocate, open, onTo
               <StopPosition aria-hidden="true">{index + 1}</StopPosition>
               <span>
                 <strong>{stop.name}</strong>
-                <small>{stop.id}{stop.coordinates ? '' : ' · Localização indisponível'}</small>
+                <small>{stop.id}{stop.coordinates ? '' : ' · Localização indisponível'}{nextIndex === index ? ' · Próxima parada' : ''}</small>
               </span>
             </>
           );
@@ -26,15 +26,16 @@ export function JourneyStops({ journey, stops, focusedStop, onLocate, open, onTo
             <li key={`${id}-${index}`}>
               {stop.coordinates ? (
                 <JourneyStopButton as="button" type="button"
-                  aria-current={focusedStop?.index === index ? 'step' : undefined}
+                  aria-current={(nextIndex ?? focusedStop?.index) === index ? 'step' : undefined}
                   onClick={() => onLocate({ id, index })}>
                   {content}
                 </JourneyStopButton>
-              ) : <JourneyStopButton>{content}</JourneyStopButton>}
+              ) : <JourneyStopButton aria-current={nextIndex === index ? 'step' : undefined}>{content}</JourneyStopButton>}
             </li>
           );
         })}
       </JourneyStopList>
+      {children}
     </JourneyStopsPanel>
   );
 }

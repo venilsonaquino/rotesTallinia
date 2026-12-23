@@ -7,8 +7,8 @@ export const AppFrame = styled.main`
   grid-template-rows: minmax(min(44dvh, 23rem), 1fr) minmax(0, auto);
   background: #d9e8e9;
 
-  @media (orientation: landscape) and (min-width: 32rem) and (max-height: 36rem) {
-    grid-template-columns: minmax(0, 1fr) minmax(15rem, 37%);
+  @media (min-width: 47.5rem), (orientation: landscape) and (min-width: 35rem) and (max-height: 38.75rem) {
+    grid-template-columns: minmax(0, 1fr) minmax(18rem, 37%);
     grid-template-rows: minmax(0, 1fr);
   }
 `;
@@ -74,7 +74,7 @@ export const HistoryControls = styled.nav`
 export const BaseMapNotice = styled.p`
   position: absolute;
   z-index: 500;
-  top: 3.75rem;
+  top: 6rem;
   left: 0.75rem;
   max-width: min(17rem, calc(100% - 4.5rem));
   margin: 0;
@@ -87,6 +87,35 @@ export const BaseMapNotice = styled.p`
     background: #fff5e3;
     color: #694412;
     font-size: 0.8rem;
+  }
+`;
+
+export const LocationIndicator = styled.div`
+  position: absolute;
+  z-index: 500;
+  top: max(3.75rem, calc(env(safe-area-inset-top) + 3rem));
+  left: max(0.75rem, env(safe-area-inset-left));
+  max-width: calc(100% - 5.5rem);
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid ${({ $warning }) => $warning ? '#e5c992' : 'var(--color-border)'};
+  border-radius: 2rem;
+  background: ${({ $warning }) => $warning ? '#fff4de' : 'var(--color-surface)'};
+  color: ${({ $warning }) => $warning ? '#754814' : 'var(--color-muted)'};
+  box-shadow: 0 2px 6px #15313916;
+  font-size: 0.75rem;
+  font-weight: 650;
+  pointer-events: none;
+
+  &::before {
+    content: '';
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: ${({ $warning }) => $warning ? '#a86a1d' : '#007b75'};
   }
 `;
 

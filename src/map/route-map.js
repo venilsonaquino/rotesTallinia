@@ -104,12 +104,27 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
   const networkPane = map.createPane('network');
   networkPane.classList.add('route-map-network');
   const networkRenderer = L.canvas({ pane: 'network' });
-  const positionRenderer = L.svg();
+  const accuracyRenderer = L.svg();
+  const targetPane = map.createPane('trackingTarget');
+  targetPane.classList.add('route-map-tracking-pane');
+  const targetRenderer = L.svg({ pane: 'trackingTarget' });
+  const positionPane = map.createPane('userPosition');
+  positionPane.classList.add('route-map-position-pane');
+  const positionRenderer = L.svg({ pane: 'userPosition' });
   const networkLayer = L.featureGroup().addTo(map);
   const selectedLayer = L.featureGroup().addTo(map);
   const badgeLayer = L.layerGroup().addTo(map);
   const overviewStopLayer = L.layerGroup().addTo(map);
   const stopLayer = L.layerGroup().addTo(map);
+  const trackingLayer = L.layerGroup().addTo(map);
+  const positionLayer = L.layerGroup().addTo(map);
+  let latestLocation = null;
+  let trackingTarget = null;
+  let following = false;
+  let followEnabled = false;
+  let positionMarker;
+  let positionAccuracy;
+  let trackingMarker;
   let currentDataset;
   let networkRoutes = [];
   let badges = [];
@@ -217,15 +232,15 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
     }
   }
 
-  function fit(bounds, maxZoom) {
-    resizeFit = { bounds, maxZoom };
+  function fit(bounds, maxZoom, reserveControls = false) {
+    resizeFit = { bounds, maxZoom, reserveControls };
     const size = map.getSize();
     framing = true;
     try {
       map.fitBounds(bounds, {
         maxZoom,
-        paddingTopLeft: [24, Math.min(64, size.y / 5)],
-        paddingBottomRight: [24, 24],
+        paddingTopLeft: [24, reserveControls ? Math.min(100, size.y / 4) : Math.min(64, size.y / 5)],
+        paddingBottomRight: [24, reserveControls ? Math.min(76, size.y / 3) : 24],
         animate: false,
       });
     } finally {
@@ -236,11 +251,17 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
   fit(ISLANDS_BOUNDS, 13);
   map.on('moveend', positionBadges);
   map.on('moveend', refreshOverviewStops);
+  map.on('moveend', arrangeTrackingLabels);
   map.on('click', handleMapClick);
-  map.on('dragstart zoomstart', () => { if (!framing) resizeFit = undefined; });
+  map.on('dragstart zoomstart', () => {
+    if (!framing) {
+      resizeFit = undefined;
+      following = false;
+    }
+  });
   const resizeObserver = new ResizeObserver(() => {
     map.invalidateSize();
-    if (resizeFit) fit(resizeFit.bounds, resizeFit.maxZoom);
+    if (resizeFit) fit(resizeFit.bounds, resizeFit.maxZoom, resizeFit.reserveControls);
   });
   resizeObserver.observe(container);
 
@@ -286,7 +307,7 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
     positionBadges();
   }
 
-  function render(dataset, selection, userPosition, savedView, plan) {
+  function render(dataset, selection, savedView, plan) {
     const markerHadFocus = container.contains(document.activeElement)
       && document.activeElement.closest('.route-map-marker');
     selectedLayer.clearLayers();
@@ -307,14 +328,6 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
     const nearby = selection.nearby;
     nearbyMode = Boolean(nearby);
     plannerMode = Boolean(plan);
-    if (userPosition) {
-      L.circleMarker(toLatLng(userPosition), {
-        renderer: positionRenderer,
-        radius: 8, color: '#fff', weight: 3, fillColor: '#245ac4', fillOpacity: 1, interactive: false,
-        className: 'route-map-user-location',
-      }).bindTooltip('Sua localização', { direction: 'top', offset: [0, -6], permanent: nearbyMode })
-        .addTo(stopLayer);
-    }
     refreshOverviewStops();
     networkPane.classList.toggle('route-map-network-muted', Boolean(journey || selectedStop || nearby));
     networkPane.classList.toggle('route-map-network-planner', plannerMode && !pickingPoint);
@@ -351,7 +364,7 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
         journeyStopMarkers.set(stop.id, marker);
         bounds.extend(toLatLng(stop.coordinates));
       }
-      fit(bounds.isValid() ? bounds : ISLANDS_BOUNDS, 16);
+      fit(bounds.isValid() ? bounds : ISLANDS_BOUNDS, 16, true);
     } else if (nearby) {
       const currentPosition = toLatLng(nearby.coordinates);
       const bounds = L.latLngBounds([currentPosition]);
@@ -369,7 +382,7 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
       fit(bounds, 17);
     } else if (selectedStop?.coordinates) {
       drawStop(stopLayer, selectedStop, true);
-      map.setView(toLatLng(selectedStop.coordinates), 16, { animate: false });
+      programmaticView(() => map.setView(toLatLng(selectedStop.coordinates), 16, { animate: false }));
     } else {
       const bounds = L.latLngBounds(ISLANDS_BOUNDS).extend(networkLayer.getBounds());
       fit(bounds, 13);
@@ -378,10 +391,120 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
 
     if (savedView) {
       resizeFit = undefined;
-      map.setView(savedView.center, savedView.zoom, { animate: false });
+      programmaticView(() => map.setView(savedView.center, savedView.zoom, { animate: false }));
     }
 
     if (markerHadFocus) container.focus({ preventScroll: true });
+  }
+
+  function programmaticView(action) {
+    framing = true;
+    try { action(); } finally { framing = false; }
+  }
+
+  function setLabelDirection(marker, direction, distance) {
+    const tooltip = marker?.getTooltip();
+    if (!tooltip || tooltip.options.direction === direction) return;
+    tooltip.options.direction = direction;
+    tooltip.options.offset = L.point(0, direction === 'bottom' ? distance : -distance);
+    tooltip.update();
+  }
+
+  function arrangeTrackingLabels() {
+    const positionLabel = positionMarker?.getTooltip().getElement();
+    const targetLabel = trackingMarker?.getTooltip().getElement();
+    if (!positionLabel || !targetLabel) {
+      setLabelDirection(positionMarker, 'top', 10);
+      setLabelDirection(trackingMarker, 'top', 14);
+      return;
+    }
+
+    const position = map.latLngToContainerPoint(positionMarker.getLatLng());
+    const target = map.latLngToContainerPoint(trackingMarker.getLatLng());
+    const overlap = Math.abs(position.x - target.x) < (positionLabel.offsetWidth + targetLabel.offsetWidth) / 2 + 8 &&
+      Math.abs(position.y - target.y) < Math.max(positionLabel.offsetHeight, targetLabel.offsetHeight) + 10;
+
+    // Keep the user's label and the stop name separately legible when both
+    // markers represent the same place (or project close together).
+    setLabelDirection(positionMarker, overlap && position.y >= target.y ? 'bottom' : 'top', 10);
+    setLabelDirection(trackingMarker, overlap && position.y < target.y ? 'bottom' : 'top', 14);
+  }
+
+  function updateUserPosition(location) {
+    latestLocation = location;
+    if (!location?.fix) {
+      positionLayer.clearLayers();
+      positionMarker = undefined;
+      positionAccuracy = undefined;
+      arrangeTrackingLabels();
+      return;
+    }
+    const { coordinates, accuracy } = location.fix;
+    const stale = location.status !== 'ready' && location.status !== 'imprecise';
+    const point = toLatLng(coordinates);
+    const color = stale ? '#627d8b' : '#245ac4';
+    if (!positionMarker) {
+      positionAccuracy = L.circle(point, { renderer: accuracyRenderer, radius: 0, stroke: false, interactive: false,
+        className: 'route-map-location-accuracy', fillOpacity: 0.13 }).addTo(positionLayer);
+      positionMarker = L.circleMarker(point, {
+        renderer: positionRenderer, radius: 8, color: '#fff', weight: 3, fillOpacity: 1, interactive: false,
+        className: 'route-map-user-location',
+      }).bindTooltip('Sua localização', { direction: 'top', offset: [0, -10], permanent: true }).addTo(positionLayer);
+    }
+    positionMarker.setLatLng(point).setStyle({ fillColor: color }).setTooltipContent(stale ? 'Última posição' : 'Sua localização');
+    positionAccuracy.setLatLng(point).setRadius(Number.isFinite(accuracy) ? accuracy : 0).setStyle({ fillColor: color });
+    arrangeTrackingLabels();
+    if (following && location.status === 'ready') frameTravel();
+  }
+
+  function frameTravel() {
+    const fix = latestLocation?.fix;
+    if (!fix || latestLocation.status !== 'ready') return;
+    const position = toLatLng(fix.coordinates);
+    const nextPoint = trackingTarget?.coordinates && toLatLng(trackingTarget.coordinates);
+    resizeFit = undefined;
+    programmaticView(() => {
+      if (nextPoint && position.distanceTo(nextPoint) <= 2_500) {
+        map.fitBounds(L.latLngBounds([position, nextPoint]), {
+          maxZoom: 17, paddingTopLeft: [40, 100], paddingBottomRight: [44, 76], animate: false,
+        });
+      } else {
+        map.setView(position, Math.max(map.getZoom(), 15), { animate: false });
+      }
+    });
+  }
+
+  function setTrackingTarget(target) {
+    trackingTarget = target;
+    trackingLayer.clearLayers();
+    trackingMarker = undefined;
+    if (target?.coordinates) {
+      trackingMarker = L.circleMarker(toLatLng(target.coordinates), {
+        renderer: targetRenderer, radius: 12, color: '#007b75', weight: 3,
+        fillColor: '#e0f3ef', fillOpacity: 0.28, interactive: false, className: 'route-map-tracking-target',
+      });
+      const label = document.createElement('span');
+      label.textContent = target.name;
+      trackingMarker.bindTooltip(label, { direction: 'top', permanent: true, offset: [0, -14] }).addTo(trackingLayer);
+    }
+    arrangeTrackingLabels();
+    if (following && target) frameTravel();
+  }
+
+  function setFollow(enabled) {
+    followEnabled = enabled;
+    following = enabled;
+    if (enabled) frameTravel();
+  }
+
+  function centerLocation(fix) {
+    following = followEnabled;
+    if (following && latestLocation?.status === 'ready') {
+      frameTravel();
+    } else {
+      resizeFit = undefined;
+      programmaticView(() => map.setView(toLatLng(fix.coordinates), Math.max(map.getZoom(), 15), { animate: false }));
+    }
   }
 
   function setPointPicking(active) {
@@ -407,18 +530,19 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
     if (!viewBeforePicking) return;
     const { center, zoom } = viewBeforePicking;
     map.invalidateSize({ pan: false });
-    map.setView(center, zoom, { animate: false });
+    programmaticView(() => map.setView(center, zoom, { animate: false }));
   }
 
   function locateRouteStop(id) {
     const marker = journeyStopMarkers.get(id);
     if (!marker) return;
     resizeFit = undefined;
+    following = false;
     focusedStopMarker?.getElement()?.classList.remove('route-map-marker-focused');
     focusedStopMarker = marker;
     marker.getElement()?.classList.add('route-map-marker-focused');
     map.invalidateSize({ pan: false });
-    map.setView(marker.getLatLng(), Math.max(map.getZoom(), 16), { animate: false });
+    programmaticView(() => map.setView(marker.getLatLng(), Math.max(map.getZoom(), 16), { animate: false }));
     marker.openPopup();
   }
 
@@ -428,5 +552,6 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
   }
 
   const getView = () => ({ center: map.getCenter(), zoom: map.getZoom() });
-  return { render, locateRouteStop, getView, setPointPicking, getPointPickingView, cancelPointPicking, destroy };
+  return { render, locateRouteStop, getView, setPointPicking, getPointPickingView, cancelPointPicking,
+    updateUserPosition, centerLocation, setTrackingTarget, setFollow, destroy };
 }

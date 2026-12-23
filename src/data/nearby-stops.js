@@ -4,7 +4,7 @@ const MAX_NEARBY_STOPS = 8;
 
 const radians = (degrees) => degrees * Math.PI / 180;
 
-function distanceMeters([longitude, latitude], [stopLongitude, stopLatitude]) {
+export function distanceMeters([longitude, latitude], [stopLongitude, stopLatitude]) {
   const latitudeGap = radians(stopLatitude - latitude);
   const longitudeGap = radians(stopLongitude - longitude);
   const haversine = Math.sin(latitudeGap / 2) ** 2 +

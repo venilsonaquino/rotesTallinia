@@ -1,24 +1,29 @@
 import { openRouteActions, catalog, chooseLine, expect, goToNetwork, selector, sheet, tapPoint, test } from './helpers.js';
 
-const locationButton = (page) => page.getByRole('button', { name: 'Usar minha localização' });
-const nearbyPanel = (page) => page.getByRole('region', { name: 'Paradas próximas' });
+const locationButton = (page) => page.getByRole('button', { name: 'Paradas perto de mim', exact: true });
+const nearbyPanel = (page) => page.getByRole('region', { name: 'Paradas perto de mim' });
+const nearbyEntries = (page) => nearbyPanel(page).getByRole('list', { name: 'Resultados de proximidade' }).getByRole('button');
 
 test('localização ordena distâncias e abre serviços pelo mapa e pela lista', async ({ page, context }, testInfo) => {
   const { coordinates: [longitude, latitude] } = catalog.stops.find((stop) => stop.id === '3013');
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation({ longitude, latitude, accuracy: 10 });
   await goToNetwork(page);
+  await expect(page.getByText('Localização ativa')).toBeVisible();
+  await expect(nearbyPanel(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Minha localização — centralizar mapa' }).click();
+  await expect(nearbyPanel(page)).toHaveCount(0);
   await locationButton(page).click();
   const nearby = nearbyPanel(page);
-  await expect(nearby.getByRole('button')).toHaveCount(8);
+  await expect(nearbyEntries(page)).toHaveCount(8);
   const distances = (await nearby.locator('small').allTextContents()).map((value) => parseInt(value, 10));
   expect(distances).toEqual(distances.toSorted((a, b) => a - b));
-  await expect(nearby.getByRole('button').first()).toContainText('Valletta A13');
+  await expect(nearbyEntries(page).first()).toContainText('Valletta A13');
   const marker = await page.getByRole('button', { name: /Parada Valletta A13, código 3013/ }).boundingBox();
   await tapPoint(page, testInfo, marker.x + marker.width / 2, marker.y + marker.height / 2);
   await expect(page.getByRole('button', { name: 'Linha 13 para Caghaq' })).toBeVisible();
   await locationButton(page).click();
-  await nearby.getByRole('button').first().click();
+  await nearbyEntries(page).first().click();
   await expect(page.getByRole('button', { name: 'Linha N13 para San Giljan' })).toBeVisible();
 });
 
@@ -30,10 +35,12 @@ for (const [code, message] of [
   test(`erro de localização ${code} informa o usuário e permite nova tentativa`, async ({ page }) => {
     await page.addInitScript((errorCode) => {
       navigator.geolocation.getCurrentPosition = (_success, error) => error({ code: errorCode });
+      navigator.geolocation.watchPosition = () => 1;
+      navigator.geolocation.clearWatch = () => {};
     }, code);
     await goToNetwork(page);
     await locationButton(page).click();
-    await expect(page.getByRole('status')).toContainText(message);
+    await expect(page.getByText(message, { exact: false }).first()).toBeVisible();
     await expect(locationButton(page)).toBeEnabled();
     await expect(nearbyPanel(page)).toHaveCount(0);
   });
@@ -44,20 +51,22 @@ test('posição fora da rede mantém o mapa e explica a ausência de paradas', a
   await context.setGeolocation({ latitude: 35, longitude: 14.5, accuracy: 10 });
   await goToNetwork(page);
   await locationButton(page).click();
-  await expect(page.getByText('Nenhuma parada mapeada em até 1 km da sua localização.')).toBeVisible();
-  await expect(selector(page)).toContainText('Buscar linha ou parada');
-  await expect(nearbyPanel(page)).toHaveCount(0);
+  await expect(page.getByText('Nenhuma parada encontrada em até 1 km.')).toBeVisible();
+  await expect(nearbyPanel(page).getByRole('button', { name: 'Buscar linha ou parada' })).toBeVisible();
+  await expect(nearbyPanel(page).getByRole('button', { name: 'Atualizar' })).toBeVisible();
 });
 
 test('resultado de localização atrasado não substitui uma linha selecionada', async ({ page }) => {
   await page.addInitScript(() => {
+    navigator.geolocation.watchPosition = () => 1;
+    navigator.geolocation.clearWatch = () => {};
     navigator.geolocation.getCurrentPosition = (success) => {
-      window.completeLocation = () => success({ coords: { latitude: 35.895, longitude: 14.509 } });
+      window.completeLocation = () => success({ coords: { latitude: 35.895, longitude: 14.509, accuracy: 10 } });
     };
   });
   await goToNetwork(page);
   await locationButton(page).click();
-  await expect(page.getByRole('button', { name: 'Buscando localização…' })).toBeDisabled();
+  await expect(locationButton(page)).toBeDisabled();
   await chooseLine(page, '13');
   await page.evaluate(() => window.completeLocation());
   await expect(page.getByRole('combobox')).toHaveValue('13-0-0');
