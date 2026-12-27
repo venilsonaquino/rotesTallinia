@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { openSearch } from './use-map-history.js';
 import { findStopServices } from '../data/stop-search.js';
 import { LineBottomSheet } from './line-bottom-sheet.jsx';
 import { JourneyStops } from './journey-stops.jsx';
@@ -8,7 +9,7 @@ import { LocationFeedback } from './travel.jsx';
 import { TravelAction, TravelHeading, TextAction } from './travel.styles.js';
 import {
   RouteHeader, LineChip, MenuToggle, ComparisonAction, DirectionSelect, FieldLabel,
-  DestinationButton, LineSelector, NetworkSearch, Notice, Panel, ReturnActions, SearchIcon, ServiceButton, StopServices,
+  HomeHeading, DestinationButton, LineSelector, NetworkSearch, Notice, Panel, ReturnActions, SearchIcon, ServiceButton, StopServices,
 } from './route-panel.styles.js';
 
 function DirectionPicker({ line, journeyId, label, onSelect, stopsById }) {
@@ -29,12 +30,13 @@ function DirectionPicker({ line, journeyId, label, onSelect, stopsById }) {
 export function RoutePanel({
   catalog, selectedLine, selectedStop, nearbyStops, journeyId, focusedRouteStop, onLocateRouteStop,
   onSelectLine, onSelectJourney, onSelectStop,
-  restoreRouteLabel, onRestoreComparison, canRestoreNearby, onRestoreNearby,
+  restoreRouteLabel, onRestoreComparison, lastDestination, onResumePlan, onNetwork, onBoardLeg, manualOrigin, originStatus,
   comparisonLine, comparisonJourneyId, onSelectComparisonLine, onSelectComparisonJourney, onRemoveComparison,
-  planner, pickingPoint, planningActions, plannerLocationMessage,
+  planner, pickingPoint, planningActions, locatingOrigin, plannerLocationMessage,
   location, onRetryLocation, onNearby, nearbyPending, nearbyMessage, onTrack, travelPanel, returnTravelLabel, onReturnTravel,
 }) {
   const dialogRef = useRef(null);
+  const destinationRef = useRef(null);
   const lineSelectorRef = useRef(null);
   const comparisonSelectorRef = useRef(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -67,18 +69,51 @@ export function RoutePanel({
     hadTravel.current = Boolean(travelPanel);
   }, [Boolean(travelPanel)]);
 
+  const panelRef = useRef(null);
+  const initialized = useRef(false);
+  useEffect(() => {
+    const panel = panelRef.current;
+    panel.scrollTop = 0;
+    if (initialized.current && !planner && !travelPanel && !pickingPoint && !dialogRef.current.open && !hadTravel.current) {
+      (returnTravelButtonRef.current ?? destinationRef.current ?? lineSelectorRef.current)?.focus({ preventScroll: true });
+    }
+    initialized.current = true;
+  }, [selectedLine?.id, selectedStop?.id, Boolean(nearbyStops), Boolean(planner), Boolean(travelPanel), pickingPoint]);
+
   function openLines(comparison = false, target = null) {
     openerRef.current = document.activeElement;
     if (target) planningActions.onEditPoint();
     setChoosingComparison(comparison);
     setPointTarget(target);
-    dialogRef.current.showModal();
+    openSearch(dialogRef.current);
     setDialogOpen(true);
   }
 
   const routeSelection = (
     <>
+      {networkActive && <>
+        <HomeHeading>Para onde vamos?</HomeHeading>
+        <TextAction type="button" data-origin aria-label={'Partida · ' + (manualOrigin?.name ?? (originStatus === 'ready' ? 'Minha localização' : 'Definir partida')) + ' · Alterar'} onClick={() => openLines(false, 'origin')}>
+          <span>Partida</span>
+          <strong>{manualOrigin?.name ?? (originStatus === 'ready' ? 'Minha localização' : 'Definir partida')}</strong>
+          <span>Alterar</span>
+        </TextAction>
+        {lastDestination && <TravelAction type="button" $soft onClick={onResumePlan}>
+          Retomar trajeto para {lastDestination}
+        </TravelAction>}
+      </>}
       {!selectedLine && <NetworkSearch>
+        {networkActive && (
+          <DestinationButton ref={destinationRef} type="button" aria-haspopup="dialog" aria-controls="line-dialog"
+            aria-expanded={dialogOpen && pointTarget === 'destination'} onClick={() => openLines(false, 'destination')}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
+              strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" />
+              <circle cx="12" cy="10" r="2.5" />
+            </svg>
+            <span>Escolher destino</span>
+          </DestinationButton>
+        )}
         <LineSelector
           ref={lineSelectorRef}
           $search={networkActive}
@@ -97,17 +132,6 @@ export function RoutePanel({
             </>
           )}
         </LineSelector>
-        {networkActive && (
-          <DestinationButton type="button" aria-haspopup="dialog" aria-controls="line-dialog"
-            aria-expanded={dialogOpen && pointTarget === 'destination'} onClick={() => openLines(false, 'destination')}>
-            <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
-              strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" />
-              <circle cx="12" cy="10" r="2.5" />
-            </svg>
-            Destino
-          </DestinationButton>
-        )}
       </NetworkSearch>}
       {selectedLine && (
         <RouteHeader>
@@ -123,24 +147,11 @@ export function RoutePanel({
           </MenuToggle>
         </RouteHeader>
       )}
-      {(restoreRouteLabel || canRestoreNearby) && (
+      {!returnTravelLabel && !networkActive && (
         <ReturnActions>
-          {canRestoreNearby && (
-            <ComparisonAction type="button" onClick={() => {
-              onRestoreNearby();
-              lineSelectorRef.current.focus();
-            }}>
-              Voltar às paradas perto de mim
-            </ComparisonAction>
-          )}
-          {restoreRouteLabel && (
-            <ComparisonAction type="button" onClick={() => {
-              onRestoreComparison();
-              lineSelectorRef.current.focus();
-            }}>
-              {restoreRouteLabel}
-            </ComparisonAction>
-          )}
+          <ComparisonAction type="button" onClick={restoreRouteLabel ? onRestoreComparison : onNetwork}>
+            {restoreRouteLabel ?? 'Ver mapa da rede'}
+          </ComparisonAction>
         </ReturnActions>
       )}
       {comparisonLine && (
@@ -215,11 +226,21 @@ export function RoutePanel({
           </ul>}
         </StopServices>
       )}
-      {!nearbyStops && <TravelAction type="button" $soft={!networkActive} $primary={networkActive}
-        onClick={() => onNearby(false)} disabled={nearbyPending}>Paradas perto de mim</TravelAction>}
+      {!nearbyStops && <TravelAction data-nearby={networkActive || undefined} type="button" $soft={!networkActive}
+        onClick={() => onNearby(false)} disabled={nearbyPending}>
+        {networkActive && <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+          <path d="M3 10 21 3l-7 18-3-8z" />
+        </svg>}
+        Paradas perto de mim
+      </TravelAction>}
       {nearbyPending && <Notice role="status">Obtendo localização para encontrar paradas…</Notice>}
       {nearbyMessage && <Notice role="status">{nearbyMessage}</Notice>}
       <LocationFeedback location={location} onRetry={onRetryLocation} />
+      {selectedStop?.coordinates && (
+        <TravelAction type="button" $primary onClick={() => planningActions.onChoosePoint('destination', {
+          name: selectedStop.name, coordinates: selectedStop.coordinates, stopId: selectedStop.id,
+        })}>Como chegar</TravelAction>
+      )}
       {selectedStop && (
         <StopServices aria-labelledby="stop-services-title">
           <h2 id="stop-services-title">Linhas nesta parada</h2>
@@ -250,7 +271,9 @@ export function RoutePanel({
     content = <MapPointPicker target={pickingPoint} onConfirm={planningActions.onConfirmPoint}
       onCancel={planningActions.onCancelPoint} />;
   } else if (planner) {
-    content = <TripPlanner planner={planner} onEdit={(target) => openLines(false, target)}
+    content = <TripPlanner locating={locatingOrigin} planner={planner} onEdit={(target) => openLines(false, target)}
+      onBoard={onBoardLeg} onExplore={planningActions.onExplore} onSort={planningActions.onSort}
+      onRetryOrigin={planningActions.onUseLocation} originStatus={originStatus}
       onClose={planningActions.onClose} onRadius={planningActions.onRadius}
       onService={planningActions.onService} onOption={planningActions.onOption}
       locationMessage={plannerLocationMessage} />;
@@ -258,7 +281,7 @@ export function RoutePanel({
   if (travelPanel) content = travelPanel;
 
   return (
-    <Panel aria-label="Seleção de rotas">
+    <Panel ref={panelRef} data-route-panel="" aria-label="Seleção de rotas">
       {!travelPanel && returnTravelLabel && !pickingPoint && <TravelAction ref={returnTravelButtonRef} type="button" $soft onClick={onReturnTravel}>{returnTravelLabel}</TravelAction>}
       {content}
       <LineBottomSheet
@@ -275,13 +298,13 @@ export function RoutePanel({
         onChoosePoint={planningActions.onChoosePoint}
         onPickPoint={planningActions.onPickPoint}
         onUseLocation={planningActions.onUseLocation}
-        onRemoveOrigin={planner?.origin ? planningActions.onRemoveOrigin : undefined}
+        onRemoveOrigin={planner?.origin || (!planner && manualOrigin) ? planningActions.onRemoveOrigin : undefined}
         onClose={() => {
           setDialogOpen(false);
           setChoosingComparison(false);
           setPointTarget(null);
           const opener = openerRef.current;
-          if (opener?.isConnected && !pickingPoint) opener.focus();
+          if (opener?.isConnected && !pickingPoint) opener.focus({ preventScroll: true });
           else if (!pickingPoint) (choosingComparison ? comparisonSelectorRef.current ?? menuRef.current : lineSelectorRef.current)?.focus();
         }}
       />

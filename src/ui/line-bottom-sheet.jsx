@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { findPlaces } from '../data/place-search.js';
 import { exactStopMatch, findStops } from '../data/stop-search.js';
 import {
   ClearSearchButton, CloseButton, EmptyResult, Handle, LineGrid, LineOption, NetworkOption,
@@ -32,14 +33,56 @@ export function LineBottomSheet({
   const dragStart = useRef(null);
   const gridRef = useRef(null);
   const searchRef = useRef(null);
-  const [query, setQuery] = useState('');
+  const [addresses, setAddresses] = useState(null);
+  const searchRequest = useRef(null);
   const [mode, setMode] = useState('lines');
+  const directions = useMemo(() => {
+    const byStop = new Map();
+    if (!pointTarget && mode !== 'destination') return byStop;
+    for (const line of lines) {
+      for (const journey of line.journeys) {
+        journey.stopIds.forEach((id, index) => {
+          const label = index === journey.stopIds.length - 1
+            ? line.number + ' · Fim da linha em ' + journey.destination
+            : line.number + ' · Para ' + journey.destination;
+          if (!byStop.has(id)) byStop.set(id, new Set());
+          byStop.get(id).add(label);
+        });
+      }
+    }
+    return byStop;
+  }, [lines, mode, pointTarget]);
+  const [query, setQuery] = useState('');
   const planTarget = comparisonMode ? null : pointTarget ?? (mode === 'destination' ? 'destination' : null);
   const searchingStops = !comparisonMode && (mode === 'stops' || Boolean(planTarget));
   const search = query.trim().toUpperCase();
   const orderedLines = lines.toSorted((first, second) => numberOrder.compare(first.number, second.number));
   const visibleLines = searchingStops ? [] : findLines(orderedLines, search);
   const visibleStops = searchingStops ? findStops(stops, query) : [];
+
+  function resetPlaces() {
+    searchRequest.current?.abort();
+    searchRequest.current = null;
+    setAddresses(null);
+  }
+
+  // Only an explicit submission sends the typed place to the geocoder.
+  async function searchPlaces() {
+    const term = query.trim();
+    if (term.length < 3 || addresses?.loading) return;
+    const controller = new AbortController();
+    searchRequest.current = controller;
+    setAddresses({ loading: true });
+    const timer = window.setTimeout(() => controller.abort(), 9000);
+    try {
+      const places = await findPlaces(term, controller.signal);
+      if (searchRequest.current === controller) setAddresses({ places });
+    } catch {
+      if (searchRequest.current === controller) setAddresses({ error: true });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   function chooseLine(lineId) {
     onSelectLine(lineId);
@@ -64,11 +107,13 @@ export function LineBottomSheet({
   function chooseMode(nextMode) {
     if (nextMode === mode) return;
     setMode(nextMode);
+    resetPlaces();
     setQuery('');
     gridRef.current.scrollTop = 0;
   }
 
   function searchLines(event) {
+    resetPlaces();
     setQuery(event.target.value);
     gridRef.current.scrollTop = 0;
   }
@@ -88,12 +133,14 @@ export function LineBottomSheet({
   }
 
   function closeSearch() {
+    resetPlaces();
     setQuery('');
     gridRef.current.scrollTop = 0;
     onClose();
   }
 
   function clearSearch() {
+    resetPlaces();
     setQuery('');
     gridRef.current.scrollTop = 0;
     searchRef.current.focus();
@@ -156,11 +203,11 @@ export function LineBottomSheet({
         </SearchModes>
       )}
       <SearchField>
-        <label htmlFor="line-search">{searchingStops ? 'Nome ou código da parada' : 'Buscar pelo número'}</label>
+        <label htmlFor="line-search">{planTarget ? 'Lugar, endereço ou parada' : searchingStops ? 'Nome ou código da parada' : 'Buscar pelo número'}</label>
         <div>
           <input ref={searchRef} id="line-search" type="search" value={query}
             onChange={searchLines} onKeyDown={selectSearchResult}
-            placeholder={searchingStops ? 'Ex.: Balluta ou 3013' : 'Ex.: 13 ou TD3'}
+            placeholder={planTarget ? 'Ex.: Valletta, rua ou código da parada' : searchingStops ? 'Ex.: Balluta ou 3013' : 'Ex.: 13 ou TD3'}
             autoComplete="off" autoCapitalize={searchingStops ? 'words' : 'characters'} spellCheck={false} />
           {query && (
             <ClearSearchButton type="button" aria-label="Limpar busca" onClick={clearSearch}>
@@ -189,12 +236,31 @@ export function LineBottomSheet({
         </NetworkOption>
       )}
       <LineGrid ref={gridRef} $list={searchingStops}>
-        {searchingStops && search && visibleStops.length === 0 &&
+        {planTarget && search.length >= 3 && !/^\d+$/.test(search) && <>
+          <LineOption type="button" onClick={searchPlaces} disabled={addresses?.loading}>
+            {addresses?.loading ? 'Buscando lugares…' : 'Buscar lugares e endereços'}
+          </LineOption>
+          <small>Ao buscar, o texto é enviado ao Photon · © OpenStreetMap</small>
+          {addresses?.error && <EmptyResult role="status">Busca de endereços indisponível. Tente uma parada ou marque no mapa.</EmptyResult>}
+          {addresses?.places?.length === 0 && <EmptyResult role="status">Nenhum lugar encontrado em Malta ou Gozo. Marque no mapa.</EmptyResult>}
+          {addresses?.places?.map(({ name, detail, coordinates }, index) => (
+            <StopOption type="button" key={index} onClick={() => closeWithAction(() => onChoosePoint(planTarget, { name, coordinates }))}>
+              <span>Lugar · {detail}</span><strong>{name}</strong>
+            </StopOption>
+          ))}
+        </>}
+        {searchingStops && search && visibleStops.length === 0 && !addresses &&
           <EmptyResult role="status">Nenhuma parada encontrada.</EmptyResult>}
+        {searchingStops && search && visibleStops.length > 1 && <span role="status">{visibleStops.length} paradas</span>}
         {visibleStops.map((stop) => (
-          <StopOption type="button" key={stop.id} aria-pressed={selectedStopId === stop.id}
+          <StopOption type="button" key={stop.id}
+            aria-describedby={planTarget && stop.coordinates && visibleStops.length > 1 ? `service-${stop.id}` : undefined}
+            aria-pressed={selectedStopId === stop.id}
             disabled={Boolean(planTarget && !stop.coordinates)} onClick={() => chooseStop(stop)}>
             <strong>{stop.name}</strong>
+            {planTarget && stop.coordinates && visibleStops.length > 1 && <span id={`service-${stop.id}`} aria-hidden="true">
+              {[...(directions.get(stop.id) ?? [])].slice(0, 2).join(' · ')}
+            </span>}
             <span>{stop.id}{stop.coordinates ? '' : ' · Localização indisponível'}</span>
           </StopOption>
         ))}

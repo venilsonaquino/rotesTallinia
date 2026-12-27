@@ -41,3 +41,15 @@ test('troca se dá na ordem de cada sentido e no mesmo código de parada', () =>
   assert.equal(first.to.id, second.from.id);
   assert.deepEqual(planner.itineraries(b, a, 500), { direct: [], transfers: [] });
 });
+
+test('priorizar o desembarque compara apenas as paradas alcançáveis e mantém a parada exata', () => {
+  const { planner, a, b } = fixture([['A', 'X'], ['Y', 'B']]);
+  const start = { coordinates: a.coordinates };
+  const end = { coordinates: b.coordinates };
+  const normal = planner.itineraries(start, end, 100);
+  const nearest = planner.itineraries(start, end, 100, true);
+  assert.equal(normal.direct[0].legs[0].to.id, 'X');
+  assert.equal(nearest.direct[0].legs[0].to.id, 'B');
+  assert.equal(nearest.direct[0].exitDistance, 0);
+  assert.equal(planner.itineraries(a, b, 100, true).direct.length, 0);
+});

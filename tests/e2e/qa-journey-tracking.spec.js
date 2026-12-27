@@ -67,7 +67,7 @@ test('geolocalização autorizada inicia automaticamente; centralizar e atualiza
   await expect(results).toHaveText(initial);
   await page.getByRole('button', { name: 'Atualizar' }).click();
   await expect(results.first()).not.toHaveText(initial[0]);
-  await page.getByRole('button', { name: 'Voltar à rota' }).click();
+  await page.getByRole('button', { name: 'Ver linha 13A' }).click();
   await expect(page.getByRole('combobox')).toHaveValue(outbound.id);
 });
 
@@ -114,7 +114,7 @@ test('preparação não presume embarque; ruído não avança e terminal encerra
   await page.getByRole('button', { name: 'Encerrar acompanhamento' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Encerrar viagem' }).click();
   await expect(page.getByRole('combobox')).toHaveValue(outbound.id);
-  await expect(page.getByRole('button', { name: 'Voltar à viagem · 13A' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Retomar viagem · 13A' })).toHaveCount(0);
 });
 
 test('parada sem coordenadas e rota sem traçado permanecem acompanháveis por referência manual', async ({ page }) => {
@@ -183,7 +183,7 @@ test('zoom manual e consulta secundária não interrompem acompanhamento; centra
   await page.getByRole('button', { name: 'Paradas perto de mim', exact: true }).click();
   await page.getByRole('list', { name: 'Resultados de proximidade' }).getByRole('button').first().click();
   await expect(page.getByRole('region', { name: 'Linhas nesta parada' })).toBeVisible();
-  await page.getByRole('button', { name: 'Voltar à viagem · 13A' }).click();
+  await page.getByRole('button', { name: 'Retomar viagem · 13A' }).click();
   await expect(page.getByRole('heading', { name: 'Floriani C' })).toBeVisible();
   await expect(page.getByText('Para San Giljan', { exact: true })).toBeVisible();
   await page.getByText('Paradas do trajeto', { exact: true }).click();
@@ -203,7 +203,7 @@ test('comparação deixa escolher o sentido acompanhado e conserva a consulta ao
   await page.getByRole('button', { name: '13A · Para Valletta' }).click();
   await expect(page.getByText('Para Valletta', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Iniciar viagem' })).toBeVisible();
-  await page.getByRole('button', { name: /Voltar à rota/ }).click();
+  await page.getByRole('button', { name: /Ver rota/ }).click();
   await expect(page.getByRole('combobox', { name: 'Sentido da linha 13', exact: true })).toHaveValue(first.id);
   await expect(page.getByRole('combobox', { name: 'Sentido da linha 13A', exact: true })).toHaveValue(inbound.id);
 });

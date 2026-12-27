@@ -119,7 +119,7 @@ test('paradas abertas mantêm o mapa visível e um toque na parada permite resta
   const second = page.getByRole('combobox', { name: 'Sentido da linha 13A' });
   await second.selectOption('13A-1-0');
   await page.getByRole('button', { name: 'Parada Valletta A13', exact: true }).press('Enter');
-  await page.getByRole('button', { name: 'Voltar à comparação' }).click();
+  await page.getByRole('button', { name: 'Ver comparação' }).click();
   await expect(second).toHaveValue('13A-1-0');
   await expect(page.getByRole('combobox', { name: 'Sentido da linha 13', exact: true })).toHaveValue('13-0-0');
 });

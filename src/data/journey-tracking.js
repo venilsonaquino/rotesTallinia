@@ -63,6 +63,32 @@ export function suggestBoarding(model, fix) {
   return first.index;
 }
 
+export function inferJourneyPosition(model, fix) {
+  if (!isTrackingFix(fix)) return null;
+  const boarding = suggestBoarding(model, fix);
+  if (boarding !== null) return boarding;
+  const candidates = model.segments.map((segment) => project(fix.coordinates, segment))
+    .sort((a, b) => a.distance - b.distance);
+  const [best] = candidates;
+  if (!best || best.distance > Math.max(25, fix.accuracy + 12) || candidates.some((point) =>
+    point.distance <= best.distance + Math.max(8, fix.accuracy / 2) && Math.abs(point.progress - best.progress) > 100)) return null;
+  const index = model.occurrences.findLastIndex(({ progress }) => progress !== null && progress <= best.progress);
+  const next = model.occurrences[index + 1];
+  return index >= 0 && next?.progress != null && next.progress > best.progress ? index : null;
+}
+
+export function nearestDestinationStop(model, point, afterIndex = -1) {
+  if (!point?.coordinates) return null;
+  let closest = null;
+  for (let index = afterIndex + 1; index < model.occurrences.length; index += 1) {
+    const { stop } = model.occurrences[index];
+    if (!stop.coordinates) continue;
+    const distance = distanceMeters(stop.coordinates, point.coordinates);
+    if (!closest || distance < closest.distance) closest = { index, stop, distance };
+  }
+  return closest;
+}
+
 export function initialProgress(index) {
   return { index, status: 'waiting', previous: null, near: false, beyond: 0, terminal: 0 };
 }
@@ -107,8 +133,9 @@ function currentMatch(model, index, coordinates, accuracy) {
 // A stop must be approached in sequence and then passed on at least two
 // consistent subsequent fixes. At the final stop two close fixes suffice.
 // A gap, poor precision or ambiguous shape clears partial passage evidence.
-export function updateJourneyProgress(model, state, fix, now = Date.now()) {
+export function updateJourneyProgress(model, state, fix, now = Date.now(), destinationIndex = model.occurrences.length - 1) {
   const { index } = state;
+  if (index >= destinationIndex) return state;
   const next = model.occurrences[index + 1];
   if (!next) return state;
   if (!isTrackingFix(fix, now)) return pauseProgress(state);
@@ -131,7 +158,7 @@ export function updateJourneyProgress(model, state, fix, now = Date.now()) {
   const movedForward = previous?.progress !== undefined && match.progress >= previous.progress - 8;
   const passed = near && delta > Math.max(22, fix.accuracy) && distance > radius && movedForward;
   const beyond = passed ? (gap ? 0 : state.beyond) + 1 : 0;
-  const lastStop = index + 1 === model.occurrences.length - 1;
+  const lastStop = index + 1 === destinationIndex;
   const terminal = lastStop && close ? (gap ? 0 : state.terminal) + 1 : 0;
   if (beyond >= 2 || terminal >= 2) return { ...initialProgress(index + 1), status: 'tracking' };
   return { index, status: near ? 'approaching' : 'tracking', previous: reading, near, beyond, terminal };

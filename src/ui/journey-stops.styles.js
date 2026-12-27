@@ -4,7 +4,7 @@ export const JourneyStopsPanel = styled.details`
   min-width: 0;
   border: 1px solid var(--color-border);
   border-radius: 0.75rem;
-  background: #f7faf9;
+  background: var(--color-group);
 
   summary {
     display: flex;

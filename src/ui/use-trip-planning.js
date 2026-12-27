@@ -1,37 +1,47 @@
 import { useMemo, useState } from 'react';
 import { createTripPlanner, DEFAULT_PLAN_RADIUS } from '../data/trip-planner.js';
 
-export function useTripPlanning({ catalog, plan, network, setSelection, mapRef, onInteract }) {
+export function useTripPlanning({ catalog, plan, network, setSelection, mapRef, onInteract, requestOrigin, manualOrigin, onSetManualOrigin, onSave }) {
   const [pickingPoint, setPickingPoint] = useState(null);
   const planner = useMemo(() => catalog && createTripPlanner(catalog), [catalog]);
-  const { origin, destination, radius, focusedService, optionId } = plan ?? {};
+  const { origin, destination, radius, focusedService, optionId, closestExit = false, explore = false } = plan ?? {};
   const nearby = useMemo(() => destination && !origin
     ? planner.nearDestination(destination, radius) : null, [destination, origin, planner, radius]);
   const trips = useMemo(() => origin
-    ? planner.itineraries(origin, destination, radius) : null, [origin, destination, planner, radius]);
+    ? planner.itineraries(origin, destination, radius, closestExit) : null, [origin, destination, planner, radius, closestExit]);
+  const options = useMemo(() => trips ? [...trips.direct, ...trips.transfers] : [], [trips]);
   const result = useMemo(() => plan && ({
-    origin, destination, radius, nearby, trips,
+    stops: catalog.stops, origin, destination, radius, nearby, trips, explore, closestExit,
     service: focusedService ? nearby?.groups.find(({ lineId }) => lineId === focusedService.lineId)
       ?.services.find(({ journey }) => journey.id === focusedService.journeyId) : null,
-    option: optionId ? [...trips.direct, ...trips.transfers].find(({ id }) => id === optionId) : null,
-  }), [plan, origin, destination, radius, nearby, trips, focusedService, optionId]);
+    option: optionId === undefined ? options[0] : options.find(({ id }) => id === optionId),
+  }), [catalog, explore, closestExit, plan, origin, destination, radius, nearby, trips, focusedService, optionId, options]);
 
   function choosePoint(target, point, previousView) {
     onInteract();
+    if (target === 'origin' && !plan) {
+      onSetManualOrigin(point);
+      if (previousView) mapRef.current?.cancelPointPicking();
+      return;
+    }
+    const useGPS = target === 'destination' && !plan && !manualOrigin;
     setSelection((current) => {
       if (target === 'origin' && !current.plan) return current;
       return {
         ...network,
         plan: {
           destination: current.plan?.destination,
-          origin: current.plan?.origin ?? null,
+          origin: current.plan ? current.plan.origin : manualOrigin,
           radius: current.plan?.radius ?? DEFAULT_PLAN_RADIUS,
           [target]: point,
+          explore: false,
+          closestExit: Boolean(current.plan?.closestExit && target !== 'destination'),
           focusedService: null,
-          optionId: null,
+          optionId: undefined,
         },
       };
     }, previousView);
+    if (useGPS) requestOrigin();
   }
 
   function pickPoint(target) {
@@ -70,16 +80,19 @@ export function useTripPlanning({ catalog, plan, network, setSelection, mapRef, 
     onConfirmPoint: confirmPoint,
     onCancelPoint: cancelPoint,
     onRadius: (nextRadius) => {
-      if (nextRadius !== radius) updatePlan(() => ({ radius: nextRadius, optionId: null, focusedService: null }));
+      if (nextRadius !== radius) updatePlan(() => ({ radius: nextRadius, optionId: undefined, focusedService: null }));
     },
+    onExplore: () => updatePlan((current) => ({ explore: !current.explore, focusedService: null })),
+    onSort: () => updatePlan((current) => ({ closestExit: !current.closestExit, optionId: undefined })),
     onService: (lineId, journeyId) => updatePlan((current) => ({
       focusedService: current.focusedService?.lineId === lineId && current.focusedService.journeyId === journeyId
         ? null : { lineId, journeyId },
     })),
-    onOption: (id) => updatePlan((current) => ({ optionId: current.optionId === id ? null : id })),
+    onOption: (id) => updatePlan(() => ({ optionId: result.option?.id === id ? null : id })),
     onRemoveOrigin: () => choosePoint('origin', null),
     onClose: () => {
       onInteract();
+      onSave();
       setSelection(network);
     },
   };

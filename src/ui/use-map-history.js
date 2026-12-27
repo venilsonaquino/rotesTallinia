@@ -1,49 +1,67 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-function initialHistory(selection) {
-  return { entries: [{ selection, view: null }], index: 0 };
-}
-
+// Leave selection and GPS data in memory. Browser history needs only an entry key.
 export function useMapHistory(initialSelection, mapRef) {
-  const [history, setHistory] = useState(() => initialHistory(initialSelection));
-  const { entries, index } = history;
+  const [entry, setEntry] = useState({ selection: initialSelection, view: null });
+  const current = useRef(entry);
+  const entries = useRef(new Map());
+  const onNavigate = useRef(null);
+  const key = useRef(0);
 
-  const setSelection = useCallback((update, previousView, nextView = null) => {
-    const view = previousView ?? mapRef.current?.getView();
-    setHistory((current) => {
-      const { entries, index } = current;
-      const selection = entries[index].selection;
-      const next = typeof update === 'function' ? update(selection) : update;
-      if (next === selection || Object.keys(next).every((key) => next[key] === selection[key])) return current;
-      return {
-        entries: [...entries.slice(0, index), { selection, view }, { selection: next, view: nextView }],
-        index: index + 1,
-      };
-    });
+  useEffect(() => {
+    window.history.replaceState({ mapKey: 0 }, '');
+    function navigate(event) {
+      const target = event.state?.mapKey;
+      document.querySelector('dialog[open]')?.close();
+      if (target === key.current || !entries.current.has(target)) return;
+      entries.current.set(key.current, { ...current.current, view: mapRef.current?.getView() });
+      key.current = target;
+      current.current = entries.current.get(target);
+      onNavigate.current?.();
+      setEntry(current.current);
+    }
+    window.addEventListener('popstate', navigate);
+    return () => window.removeEventListener('popstate', navigate);
+  }, [mapRef]);
+
+  const setSelection = useCallback((update, previousView, nextView = null, replace = false) => {
+    const selection = current.current.selection;
+    const next = typeof update === 'function' ? update(selection) : update;
+    if (next === selection || Object.keys(next).every((field) => next[field] === selection[field])) return;
+    if (!replace) {
+      entries.current.set(key.current, {
+        selection, view: previousView ?? mapRef.current?.getView(),
+      });
+      // Choosing a result consumes the open search dialog's entry.
+      const method = window.history.state?.mapDialog ? 'replaceState' : 'pushState';
+      key.current += 1;
+      window.history[method]({ mapKey: key.current }, '');
+      for (const id of entries.current.keys()) {
+        if (id >= key.current) entries.current.delete(id);
+      }
+    }
+    current.current = { selection: next, view: nextView };
+    setEntry(current.current);
   }, [mapRef]);
 
   function rememberView() {
-    const view = mapRef.current?.getView();
-    setHistory((current) => ({
-      ...current,
-      entries: current.entries.map((entry, position) => position === current.index ? { ...entry, view } : entry),
-    }));
-  }
-
-  function move(delta, previousView) {
-    const view = previousView ?? mapRef.current?.getView();
-    setHistory((current) => {
-      const index = current.index + delta;
-      if (!current.entries[index]) return current;
-      const entries = current.entries.map((entry, position) => position === current.index ? { ...entry, view } : entry);
-      return { entries, index };
-    });
+    current.current = { ...current.current, view: mapRef.current?.getView() };
+    setEntry(current.current);
   }
 
   return {
-    ...entries[index], setSelection, move, rememberView,
-    reset: (selection) => setHistory(initialHistory(selection)),
-    canGoBack: index > 0,
-    canGoForward: index < entries.length - 1,
+    ...entry, setSelection, rememberView, onNavigate,
+    reset: (selection) => setSelection(selection, null, null, true),
   };
+}
+
+export function openSearch(dialog) {
+  dialog.showModal();
+  const state = window.history.state;
+  if (!state?.mapDialog) window.history.pushState({ mapKey: state?.mapKey, mapDialog: true }, '');
+  dialog.addEventListener('close', () => {
+    if (window.history.state?.mapDialog && !document.querySelector('dialog[open]')) {
+      window.history.back();
+    }
+  }, { once: true });
 }

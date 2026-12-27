@@ -40,7 +40,11 @@ export function createTripPlanner(catalog) {
       .map((entry) => [entry.stop.id, entry]));
   }
 
-  function itineraries(origin, destination, radius) {
+  function itineraries(origin, destination, radius, closestExit = false) {
+    // Rank before grouping so a closer alighting variant can replace the default.
+    const compare = closestExit
+      ? (a, b) => a.exitDistance - b.exitDistance || compareOptions(a, b)
+      : compareOptions;
     if (origin.stopId && origin.stopId === destination.stopId) return { direct: [], transfers: [] };
     const board = accessStops(origin, radius);
     const alight = accessStops(destination, radius);
@@ -89,13 +93,13 @@ export function createTripPlanner(catalog) {
           for (const entry of entries.values()) {
             if (entry.stop.id === id) continue;
             if (dropOff) {
-              keepBest(direct, [makeLeg(service, entry.stop, entry.index, dropOff.stop, index)],
+              keepBest(compare, direct, [makeLeg(service, entry.stop, entry.index, dropOff.stop, index)],
                 entry.distance, dropOff.distance);
             }
             for (const next of connections ?? []) {
               if (next.leg.lineId === service.lineId || next.leg.to.id === entry.stop.id) continue;
               const firstLeg = makeLeg(service, entry.stop, entry.index, next.leg.from, index);
-              keepBest(transfers, [firstLeg, next.leg], entry.distance, next.distance);
+              keepBest(compare, transfers, [firstLeg, next.leg], entry.distance, next.distance);
             }
           }
         }
@@ -103,7 +107,7 @@ export function createTripPlanner(catalog) {
       });
     }
 
-    const ranked = (options) => [...options.values()].sort(compareOptions).slice(0, OPTIONS_PER_GROUP);
+    const ranked = (options) => [...options.values()].sort(compare).slice(0, OPTIONS_PER_GROUP);
     return { direct: ranked(direct), transfers: ranked(transfers) };
   }
 
@@ -114,7 +118,7 @@ function makeLeg(service, from, fromIndex, to, toIndex) {
   return { ...service, from, fromIndex, to, toIndex, stopCount: toIndex - fromIndex };
 }
 
-function keepBest(options, legs, accessDistance, exitDistance) {
+function keepBest(compare, options, legs, accessDistance, exitDistance) {
   const key = JSON.stringify(legs.map(({ lineId, journey }) => [lineId, journey.destination]));
   const option = {
     id: key, legs, accessDistance, exitDistance,
@@ -122,7 +126,7 @@ function keepBest(options, legs, accessDistance, exitDistance) {
     missingTraces: legs.filter(({ journey }) => !journey.coordinates).length,
   };
   const current = options.get(key);
-  if (!current || compareOptions(option, current) < 0) options.set(key, option);
+  if (!current || compare(option, current) < 0) options.set(key, option);
 }
 
 function compareOptions(a, b) {

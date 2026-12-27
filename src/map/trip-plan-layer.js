@@ -1,4 +1,5 @@
 import L from 'leaflet';
+import { createJourneyTracking } from '../data/journey-tracking.js';
 import { COMPARISON_COLOR, ROUTE_COLOR } from './route-colors.js';
 
 const toLatLng = ([longitude, latitude]) => L.latLng(latitude, longitude);
@@ -31,9 +32,21 @@ export function drawTripPlan(plan, { paths, markers, addNearbyStop }) {
     }
   }
 
-  function drawTrace(journey, secondary, focused) {
+  function drawTrace(journey, secondary, focused, leg) {
     if (!journey.coordinates) return;
-    const geometry = journey.coordinates.map(toLatLng);
+    let geometry = journey.coordinates.map(toLatLng);
+    if (leg) {
+      // Match repeated stops in travel order, including routes that loop back.
+      const { occurrences, segments } = createJourneyTracking(journey, plan.stops);
+      const start = occurrences[leg.fromIndex].progress;
+      const end = occurrences[leg.toIndex].progress;
+      if (start == null || end == null || end <= start) return;
+      geometry = [
+        toLatLng(leg.from.coordinates),
+        ...segments.filter(({ offset }) => offset > start && offset < end).map(({ start }) => toLatLng(start)),
+        toLatLng(leg.to.coordinates),
+      ];
+    }
     L.polyline(geometry, {
       color: secondary ? COMPARISON_COLOR : ROUTE_COLOR,
       opacity: focused ? 0.9 : 0.5,
@@ -41,7 +54,7 @@ export function drawTripPlan(plan, { paths, markers, addNearbyStop }) {
       dashArray: secondary ? '6 7' : undefined,
       interactive: false,
     }).addTo(paths);
-    if (service) {
+    if (service || leg) {
       for (const point of geometry) bounds.extend(point);
     }
   }
@@ -50,13 +63,20 @@ export function drawTripPlan(plan, { paths, markers, addNearbyStop }) {
   if (origin) {
     addPoint('origin', origin);
     if (option) {
-      option.legs.forEach(({ journey, from, to }, index) => {
-        drawTrace(journey, index > 0, true);
+      const connections = [[origin, option.legs[0].from], [option.legs.at(-1).to, destination]];
+      for (const [a, b] of connections) {
+        L.polyline([toLatLng(a.coordinates), toLatLng(b.coordinates)], {
+          color: '#245ac4', weight: 3, dashArray: '2 7', interactive: false,
+        }).addTo(paths);
+      }
+      option.legs.forEach((leg, index) => {
+        const { journey, from, to } = leg;
+        drawTrace(journey, index > 0, true, leg);
         addPoint(index === 0 ? 'boarding' : 'transfer', from);
         if (index === option.legs.length - 1) addPoint('arrival', to);
       });
     }
-  } else {
+  } else if (plan.explore) {
     const circle = L.circle(toLatLng(destination.coordinates), {
       radius, weight: 2, color: ROUTE_COLOR, opacity: 0.7,
       fillOpacity: 0.06, interactive: false, dashArray: '4 5',

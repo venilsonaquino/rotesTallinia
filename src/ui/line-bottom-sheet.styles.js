@@ -13,10 +13,16 @@ export const Sheet = styled.dialog`
   width: min(100%, 32rem);
   max-width: 100%;
   max-height: 78dvh;
-  margin: 0 auto;
+  margin: auto auto 0;
   padding: 0;
   border: 0;
   border-radius: 1.5rem 1.5rem 0 0;
+  @media (min-width: 47.5rem) {
+    inset: 0;
+    margin: auto;
+    border-radius: 1.5rem;
+    height: min(45rem, 78dvh);
+  }
   background: var(--color-surface);
   color: var(--color-text);
   box-shadow: 0 -12px 40px #15313930;
@@ -75,7 +81,7 @@ export const SheetHeader = styled.header`
   gap: 1rem;
   padding: 0 max(1rem, env(safe-area-inset-right)) 0.5rem max(1rem, env(safe-area-inset-left));
 
-  h2 { margin: 0; font-size: 1.125rem; }
+  h2 { margin: 0; font-size: 1.4rem; letter-spacing: -0.025em; }
 
   @media ${SHORT_LANDSCAPE} {
     grid-column: 1;
@@ -92,8 +98,8 @@ export const CloseButton = styled.button`
   min-height: 2.75rem;
   padding: 0;
   border: 0;
-  border-radius: 0.75rem;
-  background: #f0f6f5;
+  border-radius: 0.9rem;
+  background: var(--color-group);
   color: var(--color-accent);
   font-size: 1.5rem;
   line-height: 1;
@@ -114,7 +120,7 @@ export const SearchField = styled.div`
     padding: 0.5rem 3.25rem 0.5rem 0.75rem;
     border: 1px solid var(--color-border);
     border-radius: 0.75rem;
-    background: #f7faf9;
+    background: var(--color-group);
     color: var(--color-text);
     font: inherit;
     font-size: 1rem;
@@ -145,7 +151,7 @@ export const SearchModes = styled.div`
   margin: 0 max(1rem, env(safe-area-inset-right)) 0.75rem max(1rem, env(safe-area-inset-left));
   padding: 0.25rem;
   border-radius: 0.85rem;
-  background: #edf4f3;
+  background: var(--color-group);
 
   button {
     min-height: 2.75rem;
@@ -234,7 +240,7 @@ export const LineOption = styled.button`
   padding: 0.45rem;
   border: 1px solid var(--color-border);
   border-radius: 0.75rem;
-  background: #f7faf9;
+  background: var(--color-group);
   color: var(--color-text);
   font-weight: 650;
 
@@ -250,6 +256,9 @@ export const StopOption = styled(LineOption)`
   gap: 0.2rem;
   padding: 0.55rem 0.75rem;
   text-align: left;
+  font-size: 1rem;
+  border: none;
+  padding: 0.85rem 1rem;
 
   &:disabled { cursor: default; opacity: 0.65; }
 

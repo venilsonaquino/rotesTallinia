@@ -1,20 +1,49 @@
 import styled, { css } from 'styled-components';
-import { COMPARISON_COLOR, ROUTE_COLOR } from '../map/route-colors.js';
+import { COMPARISON_COLOR } from '../map/route-colors.js';
 
 const field = css`
   width: 100%;
   min-height: 3rem;
   border: 1px solid var(--color-border);
   border-radius: 0.75rem;
-  background: #f7faf9;
+  background: var(--color-group);
   color: var(--color-text);
   font-weight: 650;
 `;
 
 export const Panel = styled.section`
   display: grid;
-  gap: 0.5rem;
+  gap: 0.75rem;
   width: 100%;
+  position: relative;
+  z-index: 1;
+  box-shadow: 0 -4px 24px #17213914;
+  grid-template-columns: minmax(0, 1fr);
+  > button[data-origin] {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: center;
+    text-align: left;
+    min-height: 3rem;
+    padding: 0 0.25rem;
+    color: var(--color-text);
+    strong { grid-row: 2; overflow-wrap: anywhere; font-size: 1.05rem; }
+    span:first-child { color: var(--color-muted); font-weight: 500; font-size: 0.875rem; }
+    span:last-child { grid-column: 2; grid-row: 1 / 3; color: var(--color-accent); }
+  }
+  > button[data-nearby] {
+    background: var(--color-group);
+    justify-content: flex-start;
+    padding-inline: 1rem;
+    gap: 0.8rem;
+    min-height: 3.25rem;
+    border: 0;
+    border-radius: 1rem;
+    color: var(--color-text);
+    font-size: 1rem;
+    font-weight: 550;
+    svg { color: var(--color-accent); }
+  }
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -22,10 +51,10 @@ export const Panel = styled.section`
   padding: 0.75rem max(0.875rem, env(safe-area-inset-right))
     max(0.75rem, env(safe-area-inset-bottom)) max(0.875rem, env(safe-area-inset-left));
   background: var(--color-surface);
-  border-radius: 1.25rem 1.25rem 0 0;
+  border-radius: 1.55rem 1.55rem 0 0;
 
   @media (min-width: 47.5rem), (orientation: landscape) and (min-width: 35rem) and (max-height: 38.75rem) {
-    padding-inline: 1.25rem;
+    padding: 1.5rem;
     border-radius: 0;
     box-shadow: -2px 0 18px #15313914;
   }
@@ -56,39 +85,51 @@ export const LineSelector = styled.button`
     gap: 0.75rem;
     min-height: 3.25rem;
     padding-inline: 1rem;
-    border-radius: 2rem;
-    color: var(--color-accent);
+    border-radius: 1rem;
+    border: 0;
+    color: var(--color-text);
+    font-weight: 550;
+    > :first-child { color: var(--color-accent); }
 
     &::after { display: none; }
   `}
 `;
 
 export const NetworkSearch = styled.div`
-  display: flex;
-  gap: 0.45rem;
+  display: grid;
+  gap: 0.75rem;
 
   > :first-child { min-width: 0; }
 `;
 
+export const HomeHeading = styled.h2`
+  margin: 0.4rem 0 0.5rem;
+  font-size: clamp(1.55rem, 6vw, 2rem);
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+`;
+
 export const DestinationButton = styled.button`
+  justify-content: center;
   display: flex;
-  flex: none;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.45rem 0.65rem;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  min-height: 3.75rem;
   border: 0;
-  border-radius: 1.65rem;
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
+  border-radius: 1rem;
+  background: var(--color-fill);
+  color: #fff;
+  font-size: 1.125rem;
   font-weight: 650;
-  font-size: 0.85rem;
+  svg { width: 1.4rem; height: 1.4rem; }
 `;
 
 export const SearchIcon = styled.span`
   position: relative;
   width: 0.95rem;
   height: 0.95rem;
-  margin-right: 0.25rem;
+  margin: 0 0.35rem 0 0.1rem;
   border: 2px solid currentColor;
   border-radius: 50%;
 
@@ -134,7 +175,7 @@ export const LineChip = styled.button`
   padding: 0.35rem 0.6rem;
   border: 0;
   border-radius: 0.65rem;
-  background: ${({ $comparison }) => $comparison ? COMPARISON_COLOR : ROUTE_COLOR};
+  background: ${({ $comparison }) => $comparison ? COMPARISON_COLOR : 'var(--color-bus)'};
   color: #fff;
   font-weight: 750;
 `;
@@ -157,7 +198,8 @@ export const MenuToggle = styled.button`
 export const Notice = styled.p`
   margin: 0;
   color: var(--color-muted);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
 `;
 
 export const ComparisonAction = styled.button`
@@ -213,7 +255,7 @@ export const ServiceButton = styled.button`
     min-width: 2.5rem;
     padding: 0.25rem 0.4rem;
     border-radius: 0.4rem;
-    background: var(--color-accent);
+    background: var(--color-fill);
     color: #fff;
     text-align: center;
   }

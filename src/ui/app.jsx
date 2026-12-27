@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { findNearbyStops } from '../data/nearby-stops.js';
+import { distanceMeters, findNearbyStops } from '../data/nearby-stops.js';
 import { loadRouteCatalog } from '../data/route-repository.js';
 import { readRouteLink } from '../data/route-link.js';
 import { defaultJourney } from '../data/route-journey.js';
-import { createJourneyTracking, initialProgress, pauseProgress, suggestBoarding, updateJourneyProgress } from '../data/journey-tracking.js';
-import { AppFrame, BaseMapNotice, HistoryControls, LocationControl, LocationIndicator, MapRegion, Status, Title } from './app.styles.js';
+import { createJourneyTracking, inferJourneyPosition, initialProgress, nearestDestinationStop, pauseProgress, updateJourneyProgress } from '../data/journey-tracking.js';
+import { AppFrame, BaseMapNotice, LocationControl, LocationIndicator, MapRegion, Status, Title } from './app.styles.js';
 import { RouteMapView } from './route-map-view.jsx';
 import { RoutePanel } from './route-panel.jsx';
 import { TravelDialog, TravelPanel } from './travel.jsx';
+import { MapPointPicker } from './trip-planner.jsx';
 import { Crosshair } from './trip-planner.styles.js';
 import { useDeviceLocation } from './use-device-location.js';
 import { useMapHistory } from './use-map-history.js';
@@ -19,24 +20,29 @@ const NETWORK = {
 };
 
 function prepareSession(lineId, journeyId) {
-  return { lineId, journeyId, stage: 'preparing', boardingIndex: null, progress: null };
+  return { lineId, journeyId, stage: 'preparing', boardingIndex: null, progress: null, destination: null, destinationIndex: null };
 }
 
-function contextLabel(context) {
+function contextLabel(context, catalog) {
   if (!context) return null;
-  if (context.selection.comparison) return 'Voltar à comparação';
-  if (context.selection.lineId) return 'Voltar à rota';
-  if (context.selection.stopId) return 'Voltar à parada';
-  if (context.selection.plan) return 'Voltar ao planejamento';
-  return 'Voltar ao mapa';
+  if (context.selection.comparison) return 'Ver comparação';
+  if (context.selection.lineId) {
+    const line = catalog.lines.find((item) => item.id === context.selection.lineId);
+    return 'Ver linha ' + line.number;
+  }
+  if (context.selection.stopId) return 'Ver parada';
+  if (context.selection.plan) return 'Ver opções';
+  return 'Ver mapa da rede';
 }
 
 export function App() {
+  const [lastPlan, setLastPlan] = useState(null);
+  const [manualOrigin, setManualOrigin] = useState(null);
   const [catalog, setCatalog] = useState(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [baseMapFailed, setBaseMapFailed] = useState(false);
   const mapRef = useRef(null);
-  const { selection, view, setSelection, move, reset, rememberView, canGoBack, canGoForward } = useMapHistory(NETWORK, mapRef);
+  const { selection, view, setSelection, onNavigate, reset, rememberView } = useMapHistory(NETWORK, mapRef);
   const [routeStopRequest, setRouteStopRequest] = useState(null);
   const [pendingAction, setPendingAction] = useState(null);
   const [locationMessage, setLocationMessage] = useState('');
@@ -46,6 +52,7 @@ export function App() {
   const [session, setSession] = useState(null);
   const [sessionVisible, setSessionVisible] = useState(false);
   const [dialog, setDialog] = useState(null);
+  const [pickingDestination, setPickingDestination] = useState(false);
   const active = session?.stage === 'active';
   const location = useDeviceLocation(Boolean(session));
 
@@ -80,6 +87,9 @@ export function App() {
 
   const { planner, pickingPoint, actions: planningActions } = useTripPlanning({
     catalog, plan: selection.plan, network: NETWORK, setSelection, mapRef, onInteract: clearLocationRequest,
+    manualOrigin, onSetManualOrigin: setManualOrigin,
+    onSave: () => setLastPlan(snapshot()),
+    requestOrigin: () => requestLocation('autoOrigin'),
   });
 
   const selectedLine = catalog?.lines.find((line) => line.id === selection.lineId);
@@ -89,24 +99,35 @@ export function App() {
   const sessionLine = catalog?.lines.find((line) => line.id === session?.lineId);
   const sessionJourney = sessionLine?.journeys.find((journey) => journey.id === session?.journeyId);
   const model = useMemo(() => sessionJourney && createJourneyTracking(sessionJourney, catalog.stops), [sessionJourney, catalog]);
-  const boardIndex = session?.boardingIndex ?? (session && location.status === 'ready' ? suggestBoarding(model, location.fix) : null);
+  const plannedLeg = session?.legs?.[session.legIndex];
+  const boardIndex = session?.boardingIndex ?? (session && location.status === 'ready' ? inferJourneyPosition(model, location.fix) : null);
+  const finalIndex = model ? model.occurrences.length - 1 : null;
+  const plannedDestination = session?.destination && model
+    ? nearestDestinationStop(model, session.destination, boardIndex ?? -1) : null;
+  const destinationIndex = active ? session.destinationIndex : plannedLeg?.toIndex ?? (session?.destination ? plannedDestination?.index : finalIndex);
+  const destinationStop = model?.occurrences[destinationIndex]?.stop;
   const trackingSelection = useMemo(() => sessionLine && ({ ...NETWORK, lineId: sessionLine.id, journeyId: sessionJourney.id }),
     [sessionLine, sessionJourney]);
   const trackingTarget = sessionVisible && session ? (active
-    ? model.occurrences[session.progress.index + 1]?.stop : model.occurrences[boardIndex]?.stop) : null;
+    ? session.progress.index < destinationIndex ? model.occurrences[session.progress.index + 1]?.stop : destinationStop
+    : model.occurrences[boardIndex]?.stop) : null;
 
   useEffect(() => {
     if (!active || !model) return;
     setSession((current) => {
       if (current?.stage !== 'active' || current.journeyId !== sessionJourney.id) return current;
-      if (current.progress.index === model.occurrences.length - 1) return current;
-      const progress = location.status === 'ready' ? updateJourneyProgress(model, current.progress, location.fix) : pauseProgress(current.progress);
+      if (current.progress.index >= current.destinationIndex) return current;
+      const progress = location.status === 'ready' ? updateJourneyProgress(model, current.progress, location.fix, Date.now(), current.destinationIndex) : pauseProgress(current.progress);
       return progress === current.progress ? current : { ...current, progress };
     });
   }, [active, model, sessionJourney, location.status, location.fix]);
 
   function snapshot() {
-    return { selection, view: sessionVisible ? view : mapRef.current?.getView() };
+    const panel = document.querySelector('[data-route-panel]');
+    const opener = document.activeElement;
+    const scroll = panel && { panel: panel.scrollTop, list: panel.querySelector('ul, ol')?.scrollTop ?? 0,
+      focus: panel.contains(opener) && (opener.getAttribute('aria-label') || opener.innerText) };
+    return { selection, scroll, view: sessionVisible ? view : mapRef.current?.getView() };
   }
 
   function restore(context) {
@@ -114,21 +135,38 @@ export function App() {
     clearLocationRequest();
     setSessionVisible(false);
     setSelection(context.selection, snapshot().view, context.view);
+    if (context.scroll) requestAnimationFrame(() => {
+      const panel = document.querySelector('[data-route-panel]');
+      if (!panel) return;
+      panel.scrollTop = context.scroll.panel;
+      const list = panel.querySelector('ul, ol');
+      if (list) list.scrollTop = context.scroll.list;
+      const opener = context.scroll.focus;
+      if (opener) Array.from(panel.querySelectorAll('button,select,summary'))
+        .find((el) => (el.getAttribute('aria-label') || el.innerText) === opener)?.focus({ preventScroll: true });
+    });
   }
 
   function hideSession() {
+    setPickingDestination(false);
     setSessionVisible(false);
   }
 
+  const mapConsultation = useRef(null);
+
   function showSession() {
     clearLocationRequest();
-    if (!sessionVisible) rememberView();
+    if (mapConsultation.current && !sessionVisible) {
+      restore(mapConsultation.current);
+      mapConsultation.current = null;
+    } else if (!sessionVisible) rememberView();
     setSessionVisible(true);
   }
 
   function beginTracking(lineId, journeyId, saveConsultation = true) {
     clearLocationRequest();
     setDialog(null);
+    mapConsultation.current = null;
     setSession(prepareSession(lineId, journeyId));
     if (saveConsultation) showSession();
     else setSessionVisible(true);
@@ -175,16 +213,17 @@ export function App() {
     if (!line) return;
     const journey = line.journeys.find((entry) => entry.id === journeyId);
     const destination = journey?.id ?? (selection.lineId === lineId ? selection.journeyId : defaultJourney(line).id);
+    const previous = snapshot();
     const apply = () => {
       hideSession();
       setSelection((current) => !journey && current.lineId === lineId ? current : {
         ...NETWORK, lineId, journeyId: destination,
         comparison: current.comparison?.lineId === lineId ? null : current.comparison,
         returnToNearby: journey && current.stopId ? current.returnToNearby : null,
-        returnContext: journey && current.stopId ? current.returnContext : null,
+        returnContext: journey && current.stopId ? current.returnContext ?? previous : null,
       }, snapshot().view);
     };
-    if (active && (session.lineId !== lineId || session.journeyId !== destination)) confirmSwitch(lineId, destination, apply);
+    if (active && !mapConsultation.current && (session.lineId !== lineId || session.journeyId !== destination)) confirmSwitch(lineId, destination, apply);
     else apply();
   }
 
@@ -194,7 +233,7 @@ export function App() {
     const previous = snapshot();
     setSelection((current) => ({
       ...NETWORK, stopId,
-      returnContext: current.lineId ? previous : current.returnContext,
+      returnContext: current.lineId || current.plan ? previous : current.returnContext,
       returnToNearby: current.nearby ? previous : current.returnToNearby,
     }), previous.view);
   }
@@ -203,7 +242,7 @@ export function App() {
     if (!selectedLine?.journeys.some((journey) => journey.id === journeyId)) return;
     clearLocationRequest();
     const apply = () => setSelection((current) => ({ ...current, journeyId }));
-    if (active && (session.lineId !== selectedLine.id || session.journeyId !== journeyId)) confirmSwitch(selectedLine.id, journeyId, apply);
+    if (active && !mapConsultation.current && (session.lineId !== selectedLine.id || session.journeyId !== journeyId)) confirmSwitch(selectedLine.id, journeyId, apply);
     else apply();
   }
 
@@ -233,9 +272,9 @@ export function App() {
     else setRouteStopRequest({ ...stop, selection });
   }
 
-  async function useLocation(action, refresh = false) {
+  async function requestLocation(action, refresh = false) {
     const requestId = ++locationRequest.current;
-    const previous = snapshot();
+    const previous = action === 'nearby' ? snapshot() : null;
     setPendingAction(action);
     setLocationMessage('');
     setMapMessage('');
@@ -253,6 +292,14 @@ export function App() {
       setMapMessage('Mapa centralizado na sua localização');
       window.clearTimeout(mapMessageTimer.current);
       mapMessageTimer.current = window.setTimeout(() => setMapMessage(''), 2_500);
+    } else if (action === 'origin' && !selection.plan) {
+      setManualOrigin(null);
+    } else if (action === 'autoOrigin') {
+      setSelection((current) => {
+        if (!current.plan || current.plan.origin) return current;
+        const origin = { name: 'Minha localização', coordinates: fix.coordinates };
+        return { ...current, plan: { ...current.plan, origin, focusedService: null } };
+      }, null, null, true);
     } else if (action === 'origin') {
       planningActions.onChoosePoint('origin', { name: 'Minha localização', coordinates: fix.coordinates });
     } else {
@@ -263,12 +310,15 @@ export function App() {
     }
   }
 
-  function moveHistory(delta) {
-    clearLocationRequest();
-    hideSession();
-    setRouteStopRequest(null);
-    move(delta, snapshot().view);
-  }
+  useEffect(() => {
+    onNavigate.current = () => {
+      clearLocationRequest();
+      hideSession();
+      setDialog(null);
+      setRouteStopRequest(null);
+      if (pickingPoint) planningActions.onCancelPoint();
+    };
+  });
 
   function pickBoarding(correct = false, startAfterChoice = false) {
     setDialog({ title: correct ? 'Corrigir progresso' : 'Parada de embarque',
@@ -276,7 +326,7 @@ export function App() {
       selected: correct ? session.progress.index : boardIndex,
       choices: model.occurrences.map(({ stop }, index) => ({ key: index, label: `${index + 1}. ${stop.name}`,
         detail: `${stop.id}${!stop.coordinates ? ' · Localização indisponível' : ''}${!correct && index === model.occurrences.length - 1 ? ' · Fim do trajeto' : ''}`,
-        disabled: !correct && index === model.occurrences.length - 1,
+        disabled: correct ? index > session.destinationIndex : index >= (plannedLeg?.toIndex ?? finalIndex),
         onChoose: () => {
           setDialog(null);
           if (correct) setSession((current) => ({ ...current, progress: initialProgress(index) }));
@@ -287,12 +337,71 @@ export function App() {
     });
   }
 
+  function prepareLeg(legs, legIndex = 0) {
+    const leg = legs[legIndex];
+    const prepare = () => {
+      clearLocationRequest();
+      setDialog(null);
+      mapConsultation.current = null;
+      setSession({
+        ...prepareSession(leg.lineId, leg.journey.id),
+        legs, legIndex, boardingIndex: leg.fromIndex, destination: leg.to,
+      });
+      showSession();
+    };
+    if (active && legIndex === 0) {
+      setDialog({ title: 'Trocar de viagem?', message: 'O acompanhamento atual será encerrado.',
+        actionLabel: 'Preparar embarque', cancelLabel: 'Continuar viagem', action: prepare });
+    }
+    else prepare();
+  }
+
   function startTravel(index) {
     if (index == null || index >= model.occurrences.length - 1) {
       pickBoarding(false, true);
       return;
     }
-    setSession((current) => ({ ...current, stage: 'active', boardingIndex: index, progress: initialProgress(index) }));
+    const target = plannedLeg && index < plannedLeg.toIndex
+      ? { index: plannedLeg.toIndex, distance: 0 }
+      : session.destination && nearestDestinationStop(model, session.destination, index);
+    if (plannedLeg && index >= plannedLeg.toIndex) {
+      pickBoarding();
+      return;
+    }
+    if (session.destination && (!target || target.distance > 1000 && plannedDestination?.distance <= 1000)) {
+      pickDestination();
+      return;
+    }
+    setSession((current) => ({ ...current, stage: 'active', boardingIndex: index, progress: initialProgress(index),
+      destinationIndex: target?.index ?? finalIndex }));
+  }
+
+  function chooseDestination(point) {
+    const afterIndex = active ? session.progress.index : boardIndex ?? -1;
+    const target = nearestDestinationStop(model, point, afterIndex);
+    if (!target) return;
+    setSession((current) => ({ ...current, legs: null, destination: point, destinationIndex: target.index }));
+    setDialog(null);
+    setPickingDestination(false);
+  }
+
+  function pickDestination() {
+    setDialog({ title: 'Escolher destino', message: 'Busque um local pelo nome de uma parada ou marque seu destino no mapa. Encontraremos onde você deve descer nesta rota.',
+      searchStops: catalog.stops, onChooseDestination: chooseDestination, onPickDestination: () => {
+        setDialog(null);
+        setPickingDestination(true);
+      },
+    });
+  }
+
+  function confirmDestinationPoint() {
+    const { center } = mapRef.current.getView();
+    chooseDestination({ name: 'Ponto no mapa', coordinates: [center.lng, center.lat] });
+  }
+
+  function cancelDestinationPoint() {
+    mapRef.current?.cancelPointPicking();
+    setPickingDestination(false);
   }
 
   function cancelPreparation() {
@@ -301,10 +410,20 @@ export function App() {
     hideSession();
   }
 
+  function consultMap() {
+    clearLocationRequest();
+    mapConsultation.current = snapshot();
+    setSelection({ ...NETWORK, lineId: session.lineId, journeyId: session.journeyId }, mapConsultation.current.view, mapRef.current?.getView());
+    hideSession();
+  }
+
   function routeAfterTravel() {
     clearLocationRequest();
     const currentJourneyIsSelected = selection.lineId === session.lineId && selection.journeyId === session.journeyId;
-    if (!currentJourneyIsSelected) setSelection({ ...NETWORK, lineId: session.lineId, journeyId: session.journeyId }, snapshot().view);
+    if (mapConsultation.current) {
+      restore(mapConsultation.current);
+      mapConsultation.current = null;
+    } else if (!currentJourneyIsSelected && !session.legs) setSelection({ ...NETWORK, lineId: session.lineId, journeyId: session.journeyId }, snapshot().view);
     hideSession();
   }
 
@@ -318,60 +437,72 @@ export function App() {
     });
   }
 
-  const travelPanel = sessionVisible && session && (
+  const travelPanel = sessionVisible && session && (pickingDestination ? <MapPointPicker target="destination"
+    onConfirm={confirmDestinationPoint} onCancel={cancelDestinationPoint} /> : (
     <TravelPanel key={session.journeyId} session={session} line={sessionLine} journey={sessionJourney} stops={catalog.stops}
-      model={model} boardIndex={boardIndex} location={location} onChooseBoard={() => pickBoarding()}
+      model={model} boardIndex={boardIndex} destinationIndex={destinationIndex} destinationStop={destinationStop}
+      destinationDistance={session.destination && destinationStop?.coordinates ? distanceMeters(session.destination.coordinates,
+        destinationStop.coordinates) : null}
+      onChooseDestination={pickDestination} location={location} onChooseBoard={() => pickBoarding()}
       onStart={startTravel} onCorrect={() => pickBoarding(true)} onEnd={endTravel} onCancel={cancelPreparation}
-      onConsult={routeAfterTravel} onRetryLocation={location.retry} onLocateStop={locateRouteStop} />
-  );
-  const returnContext = selection.nearby ? selection.nearbyOrigin : selection.returnContext;
+      onConsult={routeAfterTravel} onViewMap={consultMap}
+      onTransfer={session.legs?.[session.legIndex + 1] ? () => prepareLeg(session.legs, session.legIndex + 1) : null} onRetryLocation={location.retry} onLocateStop={locateRouteStop} />
+  ));
+  const returnContext = selection.nearby ? selection.nearbyOrigin : selection.returnToNearby ?? selection.returnContext;
+  const returnLabel = selection.returnToNearby ? 'Ver paradas próximas' : contextLabel(returnContext, catalog);
 
   return (
     <AppFrame onKeyDown={(event) => {
-      if (pickingPoint && event.key === 'Escape') planningActions.onCancelPoint();
+      if (event.key === 'Escape') {
+        if (pickingDestination) cancelDestinationPoint();
+        else if (pickingPoint) planningActions.onCancelPoint();
+      }
     }}>
       <MapRegion aria-labelledby="page-title">
-        <Title id="page-title">Rotas de Malta</Title>
+        <Title id="page-title">
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <rect x="4" y="3" width="16" height="17" rx="4" />
+            <path d="M4 13h16M8 7h8M8 16.5h1m6 0h1M7 20v2m10-2v2" />
+          </svg>
+          Rotas de Malta
+        </Title>
         <LocationIndicator role="status" $warning={!['ready', 'pending'].includes(location.status)}>{location.label}</LocationIndicator>
         <RouteMapView catalog={catalog} selection={sessionVisible ? trackingSelection : selection} focusedRouteStop={focusedRouteStop}
           mapRef={mapRef} savedView={sessionVisible ? null : view} location={location} trackingTarget={trackingTarget}
-          followTravel={Boolean(sessionVisible && active && trackingTarget)}
-          planner={sessionVisible ? null : planner} pickingPoint={pickingPoint && !sessionVisible}
+          followTravel={Boolean(sessionVisible && active && trackingTarget && !pickingDestination && session.progress.index < destinationIndex)}
+          planner={sessionVisible ? null : planner} pickingPoint={pickingDestination || pickingPoint && !sessionVisible}
           onSelectLine={selectLine} onSelectStop={selectStop} onBaseMapError={setBaseMapFailed} />
-        {pickingPoint && !sessionVisible && <Crosshair aria-hidden="true" $origin={pickingPoint === 'origin'}>+</Crosshair>}
+        {(pickingDestination || pickingPoint && !sessionVisible) && <Crosshair aria-hidden="true" $origin={!pickingDestination && pickingPoint === 'origin'}>+</Crosshair>}
         <BaseMapNotice aria-live="polite">
           {baseMapFailed && 'Mapa-base indisponível total ou parcialmente. Você ainda pode selecionar linhas e paradas.'}
         </BaseMapNotice>
-        {catalog && !pickingPoint && (
+        {catalog && !pickingPoint && !pickingDestination && (
           <LocationControl>
-            <button type="button" onClick={() => useLocation('center')} disabled={pendingAction === 'center'}
+            <button type="button" onClick={() => requestLocation('center')} disabled={pendingAction === 'center'}
               aria-label="Minha localização — centralizar mapa" title="Minha localização">
               <span aria-hidden="true" />
             </button>
             <div role="status">{pendingAction === 'center' ? 'Obtendo localização…' : mapMessage}</div>
           </LocationControl>
         )}
-        {catalog && !pickingPoint && (canGoBack || canGoForward) && (
-          <HistoryControls aria-label="Histórico do mapa">
-            <button type="button" aria-label="Voltar" title="Voltar" disabled={!canGoBack} onClick={() => moveHistory(-1)}>‹</button>
-            <button type="button" aria-label="Avançar" title="Avançar" disabled={!canGoForward} onClick={() => moveHistory(1)}>›</button>
-          </HistoryControls>
-        )}
       </MapRegion>
       {catalog ? (
         <RoutePanel catalog={catalog} selectedLine={selectedLine} selectedStop={selectedStop}
-          restoreRouteLabel={contextLabel(returnContext)} onRestoreComparison={() => restore(returnContext)}
-          canRestoreNearby={Boolean(selection.returnToNearby)} onRestoreNearby={() => restore(selection.returnToNearby)}
+          restoreRouteLabel={returnLabel}
+          lastDestination={lastPlan?.selection.plan.destination.name} onResumePlan={() => restore(lastPlan)}
+          onNetwork={() => selectLine(null)} onBoardLeg={prepareLeg}
+          manualOrigin={manualOrigin} originStatus={location.status} onRestoreComparison={() => restore(returnContext)}
           nearbyStops={selection.nearby?.stops} journeyId={selection.journeyId} comparisonLine={comparisonLine}
           comparisonJourneyId={selection.comparison?.journeyId} onSelectComparisonLine={selectComparisonLine}
           onSelectComparisonJourney={selectComparisonJourney} onRemoveComparison={removeComparison}
           focusedRouteStop={focusedRouteStop} onLocateRouteStop={locateRouteStop} onSelectLine={selectLine}
           onSelectStop={selectStop} onSelectJourney={selectJourney} planner={planner} pickingPoint={pickingPoint}
-          planningActions={{ ...planningActions, onUseLocation: () => useLocation('origin') }}
-          plannerLocationMessage={pendingAction === 'origin' ? 'Obtendo localização…' : locationMessage}
-          location={location} onRetryLocation={location.retry} onNearby={(refresh) => useLocation('nearby', refresh)}
+          planningActions={{ ...planningActions, onUseLocation: () => requestLocation('origin') }}
+          locatingOrigin={pendingAction === 'autoOrigin' || pendingAction === 'origin'}
+          plannerLocationMessage={pendingAction === 'origin' ? 'Obtendo localização…' : locationMessage || (!planner?.origin ? location.message : '')}
+          location={location} onRetryLocation={location.retry} onNearby={(refresh) => requestLocation('nearby', refresh)}
           nearbyPending={pendingAction === 'nearby'} nearbyMessage={locationMessage} onTrack={trackSelection}
-          travelPanel={travelPanel} returnTravelLabel={session ? `${active ? 'Voltar à viagem' : 'Voltar ao embarque'} · ${sessionLine.number}` : null}
+          travelPanel={travelPanel} returnTravelLabel={session ? `${active ? 'Retomar viagem' : 'Retomar embarque'} · ${sessionLine.number}` : null}
           onReturnTravel={showSession} />
       ) : <Status role={loadFailed ? 'alert' : 'status'}>{loadFailed ? 'Não foi possível carregar as rotas.' : 'Carregando rotas…'}</Status>}
       {dialog && <TravelDialog key={dialog.title} {...dialog} onCancel={() => setDialog(null)} />}

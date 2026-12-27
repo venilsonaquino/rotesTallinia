@@ -1,8 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import { PLAN_RADII } from '../data/trip-planner.js';
-import { ComparisonAction, MenuToggle, Notice } from './route-panel.styles.js';
+import { ComparisonAction, Notice } from './route-panel.styles.js';
 import {
-  PickActions, Planner, PlannerHeader, PlannerPoints, PlannerResult, PlannerResults, PlannerSteps,
+  JourneyTools, PickActions, Planner, PlannerHeader, PlannerPoints, PlannerResult, PlannerResults, PlannerSteps,
   RadiusControls, ServiceChips,
 } from './trip-planner.styles.js';
 
@@ -42,11 +42,12 @@ function NearbyResults({ nearby, service, showService }) {
   );
 }
 
-function TripSteps({ option }) {
+function TripSteps({ option, onBoard }) {
   const [first, second] = option.legs;
   const last = second ?? first;
   return (
     <PlannerSteps>
+      <h4>Onde embarcar e descer</h4>
       <ol>
         <li>Embarque em <strong>{first.from.name} · {first.from.id}</strong> na linha <strong>{first.number}</strong> para {first.journey.destination}.</li>
         {second && (
@@ -54,19 +55,18 @@ function TripSteps({ option }) {
         )}
         <li>Desembarque em <strong>{last.to.name} · {last.to.id}</strong>.</li>
       </ol>
-      {(option.accessDistance > 0 || option.exitDistance > 0) && (
+      {(Math.round(option.accessDistance + option.exitDistance) > 0) && (
         <small>Partida ao embarque {Math.round(option.accessDistance)} m · Desembarque ao destino {Math.round(option.exitDistance)} m · Em linha reta</small>
       )}
-      <small>
-        {option.missingTraces === option.legs.length ? 'Traçado indisponível para esta opção.' :
-          option.missingTraces ? 'O mapa mostra o traçado completo da linha disponível.' :
-          'O mapa mostra o traçado completo de cada linha.'}
-      </small>
+      {option.missingTraces > 0 && <small>Traçado indisponível em parte ou em todo o trajeto.</small>}
+      <button type="button" onClick={() => onBoard(option.legs)}>
+        Preparar embarque · {first.number}
+      </button>
     </PlannerSteps>
   );
 }
 
-function TripOptions({ title, options, selected, showOption }) {
+function TripOptions({ title, options, selected, showOption, onBoard }) {
   if (!options.length) return null;
   return (
     <section aria-label={title}>
@@ -74,19 +74,23 @@ function TripOptions({ title, options, selected, showOption }) {
       <ul>
         {options.map((option) => (
           <li key={option.id}>
-            <PlannerResult type="button" aria-expanded={selected?.id === option.id} onClick={() => showOption(option.id)}>
+            <PlannerResult type="button" aria-expanded={selected?.id === option.id} onClick={(event) => {
+              showOption(option.id);
+              event.currentTarget.scrollIntoView({ block: 'nearest' });
+            }}>
               <ServiceChips>{option.legs.map(({ lineId, number }) => <b key={lineId}>{number}</b>)}</ServiceChips>
               <span>
-                {option.legs.length === 2 ? `Via ${option.legs[1].from.name}` : `Para ${option.legs[0].journey.destination}`}
-                <small>
-                  {option.stopCount} {option.stopCount === 1 ? 'parada' : 'paradas'} de ônibus
-                  {option.accessDistance + option.exitDistance > 0
-                    ? ` · ${Math.round(option.accessDistance + option.exitDistance)} m em linha reta` : ''}
+                <strong>{option.legs.length === 2 ? `Para ${option.legs[0].journey.destination} · Via ${option.legs[1].from.name}` : `Para ${option.legs[0].journey.destination}`}</strong>
+                <b className="boarding">Embarque · {option.legs[0].from.name} · {option.legs[0].from.id}</b>
+                <small>Desça em {option.legs.at(-1).to.name} · {option.legs.at(-1).to.id}</small>
+                {Math.round(option.exitDistance) > 0 && <small>Destino a {Math.round(option.exitDistance)} m do desembarque em linha reta</small>}
+                <small>{option.stopCount} {option.stopCount === 1 ? 'parada' : 'paradas'} de ônibus
+                  {Math.round(option.accessDistance) > 0 && ` · ${Math.round(option.accessDistance)} m até o embarque em linha reta`}
                 </small>
               </span>
               <span aria-hidden="true">{selected?.id === option.id ? '⌃' : '⌄'}</span>
             </PlannerResult>
-            {selected?.id === option.id && <TripSteps option={option} />}
+            {selected?.id === option.id && <TripSteps option={option} onBoard={onBoard} />}
           </li>
         ))}
       </ul>
@@ -94,34 +98,57 @@ function TripOptions({ title, options, selected, showOption }) {
   );
 }
 
-export function TripPlanner({ planner, onEdit, onClose, onRadius, onService, onOption, locationMessage }) {
+export function TripPlanner({ planner, locating, onEdit, onClose, onRadius, onService, onOption, locationMessage, onBoard, onSort, onExplore, onRetryOrigin, originStatus }) {
   const heading = useRef(null);
+  const [mapOpen, setMapOpen] = React.useState(false);
+  const previousScroll = useRef(0);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
-  const { origin, destination, radius, nearby, trips, service, option } = planner;
-  const title = origin ? 'Opções de viagem' : 'Linhas perto do destino';
+  const { origin, destination, radius, nearby, trips, service, option, explore, closestExit } = planner;
+  useEffect(() => {
+    const panel = heading.current?.closest('[data-route-panel]');
+    if (panel) panel.scrollTop = 0;
+    setMapOpen(false);
+  }, [origin, destination]);
+  const title = locating ? 'Calculando trajeto…' : origin ? 'Opções de viagem'
+    : explore ? 'Linhas perto do destino' : 'De onde você vai sair?';
   const hasTrips = trips && (trips.direct.length > 0 || trips.transfers.length > 0);
   const adjustsRadius = !origin || !origin.stopId || !destination.stopId;
   return (
-    <Planner aria-labelledby="planner-title">
+    <Planner aria-labelledby="planner-title" aria-busy={locating} data-map-open={mapOpen || undefined}>
+      <PlannerHeader>
+        <h2 id="planner-title" ref={heading} tabIndex={-1}>{title}</h2>
+        <button className="close" type="button" aria-label="Fechar planejamento" onClick={onClose}>Fechar</button>
+        {hasTrips && (
+          <button type="button" className="map-toggle" aria-pressed={mapOpen}
+            onClick={(event) => {
+              const panel = event.currentTarget.closest('[data-route-panel]');
+              if (!mapOpen) previousScroll.current = panel.scrollTop;
+              setMapOpen(!mapOpen);
+              requestAnimationFrame(() => { panel.scrollTop = mapOpen ? previousScroll.current : 0; });
+            }}>{mapOpen ? 'Ver etapas' : 'Ver mapa'}</button>
+        )}
+      </PlannerHeader>
       <PlannerPoints>
         <PointButton letter="A" label="Partida" point={origin} onClick={() => onEdit('origin')} />
         <PointButton letter="B" label="Destino" point={destination} onClick={() => onEdit('destination')} />
       </PlannerPoints>
-      <PlannerHeader>
-        <h2 id="planner-title" ref={heading} tabIndex={-1}>{title}</h2>
-        <MenuToggle type="button" aria-label="Fechar planejamento" title="Fechar planejamento" onClick={onClose}>×</MenuToggle>
-      </PlannerHeader>
-      {locationMessage && <Notice role="status">{locationMessage}</Notice>}
-      {adjustsRadius && (
-        <RadiusControls role="group" aria-label="Raio de busca">
-          <span>Raio em linha reta</span>
-          {PLAN_RADII.map((value) => (
-            <button type="button" key={value} aria-pressed={radius === value}
-              onClick={() => onRadius(value)}>{value} m</button>
-          ))}
-        </RadiusControls>
+      {locationMessage && !locating && <Notice role="status">{locationMessage}</Notice>}
+      {!origin && (
+        <>
+          {!locating && <Notice>Escolha uma parada ou marque a partida no mapa para calcular a viagem.</Notice>}
+          <JourneyTools>
+            <button type="button" onClick={() => onEdit('origin')}>Escolher parada de partida</button>
+            {!locating && originStatus !== 'denied' && <button type="button" onClick={onRetryOrigin}>Tentar novamente</button>}
+            {!locating && originStatus === 'denied' && <details><summary>Como ativar a localização</summary>
+              Nas permissões deste site, permita a localização e escolha “Usar minha localização” em Partida.
+            </details>}
+            {!locating && <button type="button" aria-expanded={explore} onClick={onExplore}>
+              {explore ? 'Ocultar linhas perto do destino' : 'Explorar linhas perto do destino'}
+            </button>}
+          </JourneyTools>
+          {explore && <Notice>Estas linhas passam perto do destino. A distância indica a proximidade da parada ao destino.</Notice>}
+        </>
       )}
-      {origin && <Notice>Opções do catálogo. Consulte os horários antes de viajar.</Notice>}
       {origin && !hasTrips && (
         <Notice role="status">
           {origin.stopId && origin.stopId === destination.stopId
@@ -130,22 +157,37 @@ export function TripPlanner({ planner, onEdit, onClose, onRadius, onService, onO
               ? 'Amplie o raio ou ajuste os pontos.' : 'Ajuste a partida ou o destino.'}`}
         </Notice>
       )}
-      {!origin && nearby.groups.length === 0 && (
+      {!origin && explore && !locating && nearby.groups.length === 0 && (
         <Notice role="status">
           {radius < PLAN_RADII.at(-1) ? 'Sem linhas neste raio. Amplie o raio ou ajuste o destino.' :
             'Sem linhas neste raio. Experimente outro destino.'}
         </Notice>
       )}
-      {Boolean(hasTrips || nearby?.groups.length) && (
+      {origin && hasTrips && !destination.stopId && (
+        <button className="sort" type="button" aria-pressed={closestExit} onClick={onSort}>
+          {closestExit ? 'Restaurar ordem padrão' : 'Descer mais perto'}
+        </button>
+      )}
+      {!locating && Boolean(hasTrips || explore && nearby?.groups.length) && (
         <PlannerResults key={`${origin ? 'trip' : 'nearby'}-${radius}`}>
           {origin ? (
             <>
-              <TripOptions title="Diretas" options={trips.direct} selected={option} showOption={onOption} />
-              <TripOptions title="Com 1 troca" options={trips.transfers} selected={option} showOption={onOption} />
+              <TripOptions title="Diretas" options={trips.direct} selected={option} showOption={onOption} onBoard={onBoard} />
+              <TripOptions title="Com 1 troca" options={trips.transfers} selected={option} showOption={onOption} onBoard={onBoard} />
             </>
           ) : <NearbyResults nearby={nearby} service={service} showService={onService} />}
         </PlannerResults>
       )}
+      {adjustsRadius && !locating && (origin || explore) && (
+        <RadiusControls role="group" aria-label="Raio de busca">
+          <span>Raio em linha reta</span>
+          {PLAN_RADII.map((value) => (
+            <button type="button" key={value} aria-pressed={radius === value}
+              onClick={() => onRadius(value)}>{value} m</button>
+          ))}
+        </RadiusControls>
+      )}
+      {origin && hasTrips && <Notice>Consulte os horários antes de viajar.</Notice>}
     </Planner>
   );
 }

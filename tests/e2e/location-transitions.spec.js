@@ -53,7 +53,7 @@ test('volta das paradas próximas para as duas linhas e sentidos originais', asy
   await requestLocation(page);
   await resolveLocation(page);
   await expect(nearby(page)).toBeVisible();
-  await page.getByRole('button', { name: 'Voltar à comparação' }).click();
+  await page.getByRole('button', { name: 'Ver comparação' }).click();
   await expect(page.getByRole('combobox', { name: 'Sentido da linha 13', exact: true })).toHaveValue('13-0-0');
   await expect(page.getByRole('combobox', { name: 'Sentido da linha 13A', exact: true })).toHaveValue('13A-1-0');
   await expect(nearby(page)).toHaveCount(0);
@@ -67,12 +67,12 @@ test('volta à lista próxima da parada ou do serviço usando o mesmo resultado'
   await expect(entries).toHaveCount(8);
   const previous = await entries.allTextContents();
   await entries.first().click();
-  await page.getByRole('button', { name: 'Voltar às paradas perto de mim' }).click();
+  await page.getByRole('button', { name: 'Ver paradas próximas' }).click();
   await expect(entries).toHaveText(previous);
   await entries.first().click();
   await page.getByRole('button', { name: 'Linha 13A para San Giljan' }).click();
   await expect(page.getByRole('combobox')).toHaveValue('13A-0-0');
-  await page.getByRole('button', { name: 'Voltar às paradas perto de mim' }).click();
+  await page.getByRole('button', { name: 'Ver paradas próximas' }).click();
   await expect(entries).toHaveText(previous);
   expect(await page.evaluate(() => window.testLocationRequestCount())).toBe(0);
 });

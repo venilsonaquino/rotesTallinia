@@ -11,6 +11,11 @@ export const MapSurface = styled.div`
     font-family: inherit;
   }
 
+  @media (prefers-color-scheme: dark) {
+    .leaflet-control-zoom a:hover { background: var(--color-group); }
+    .leaflet-control-zoom a.leaflet-disabled { background: var(--color-surface); color: var(--color-muted); }
+  }
+
   .leaflet-tile {
     filter: saturate(0.30) contrast(0.86) brightness(1.09);
   }
@@ -30,6 +35,8 @@ export const MapSurface = styled.div`
     text-underline-offset: 0.12em;
   }
 
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--color-surface); color: var(--color-text); }
+
   .leaflet-popup-content {
     font-size: 0.875rem;
     font-weight: 600;
@@ -43,10 +50,11 @@ export const MapSurface = styled.div`
   }
 
   .leaflet-control-zoom a {
-    width: 2.625rem;
-    height: 2.625rem;
-    line-height: 2.625rem;
-    color: #17343c;
+    width: 2.75rem;
+    height: 2.75rem;
+    line-height: 2.75rem;
+    background: var(--color-surface);
+    color: var(--color-text);
   }
 
   .leaflet-control-zoom a:focus-visible {
@@ -94,6 +102,9 @@ export const MapSurface = styled.div`
     visibility: hidden;
     pointer-events: none;
   }
+
+  /* Keep the planned departure visible above the live GPS dot at the same stop. */
+  .leaflet-marker-pane:has(.trip-map-marker) { z-index: 630; }
 
   .trip-map-pin {
     display: grid;

@@ -7,9 +7,15 @@ test('rede permite zoom, seleção por etiqueta e retorno à visão geral', asyn
   await page.locator('.leaflet-control-zoom-in').click();
   await page.locator('.leaflet-control-zoom-out').click();
   await expect(badges.first()).toBeVisible();
-  const number = await badges.first().textContent();
-  if (testInfo.project.use.hasTouch) await badges.first().tap();
-  else await badges.first().click();
+  await expect(page.locator('.leaflet-zoom-anim')).toHaveCount(0);
+  const number = await badges.evaluateAll((items) => items.find((item) => {
+    const rect = item.getBoundingClientRect();
+    return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === item;
+  })?.textContent);
+  expect(number).toBeTruthy();
+  const badge = page.getByRole('button', { name: `Selecionar linha ${number}`, exact: true });
+  if (testInfo.project.use.hasTouch) await badge.tap();
+  else await badge.click();
   await expect(selector(page)).toContainText(number);
   await expect(page.locator('.route-map-network-muted canvas')).toBeVisible();
   await chooseLine(page, 'Todas as linhas');
@@ -234,7 +240,7 @@ test('Xintill abre a variante com traçado da linha 81 e permite voltar ao traje
   await expect(page.getByRole('combobox')).toHaveValue('81-1-1');
   await page.getByText('Paradas do trajeto', { exact: true }).click();
   await page.getByRole('button', { name: 'Parada Xintill', exact: true }).press('Enter');
-  await page.getByRole('button', { name: 'Voltar à rota' }).click();
+  await page.getByRole('button', { name: 'Ver linha 81' }).click();
   await expect(page.getByRole('combobox')).toHaveValue('81-1-1');
   await expect(page.locator('details[open]')).toBeVisible();
 });

@@ -5,10 +5,10 @@ export const AppFrame = styled.main`
   height: 100vh;
   height: 100dvh;
   grid-template-rows: minmax(min(44dvh, 23rem), 1fr) minmax(0, auto);
-  background: #d9e8e9;
+  background: #dcebef;
 
   @media (min-width: 47.5rem), (orientation: landscape) and (min-width: 35rem) and (max-height: 38.75rem) {
-    grid-template-columns: minmax(0, 1fr) minmax(18rem, 37%);
+    grid-template-columns: minmax(0, 1fr) clamp(20rem, 36%, 28rem);
     grid-template-rows: minmax(0, 1fr);
   }
 `;
@@ -33,6 +33,12 @@ export const Title = styled.h1`
   background: var(--color-surface);
   box-shadow: 0 2px 8px #1531391a;
   font-size: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 750;
+  letter-spacing: -0.025em;
+  svg { color: var(--color-accent); }
   pointer-events: none;
 `;
 
@@ -44,32 +50,6 @@ export const Status = styled.p`
   color: var(--color-muted);
 `;
 
-export const HistoryControls = styled.nav`
-  position: absolute;
-  z-index: 500;
-  bottom: 1.5rem;
-  right: max(0.75rem, env(safe-area-inset-right));
-  display: flex;
-  overflow: hidden;
-  border: 1px solid var(--color-border);
-  border-radius: 0.75rem;
-  background: var(--color-surface);
-  box-shadow: 0 2px 8px #15313926;
-
-  button {
-    width: 2.75rem;
-    height: 2.75rem;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--color-accent);
-    font-size: 1.65rem;
-  }
-
-  button + button { border-left: 1px solid var(--color-border); }
-  button:disabled { opacity: 0.35; cursor: default; }
-  button:focus-visible { outline-offset: -3px; }
-`;
 
 export const BaseMapNotice = styled.p`
   position: absolute;
@@ -102,8 +82,8 @@ export const LocationIndicator = styled.div`
   padding: 0.35rem 0.65rem;
   border: 1px solid ${({ $warning }) => $warning ? '#e5c992' : 'var(--color-border)'};
   border-radius: 2rem;
-  background: ${({ $warning }) => $warning ? '#fff4de' : 'var(--color-surface)'};
-  color: ${({ $warning }) => $warning ? '#754814' : 'var(--color-muted)'};
+  background: ${({ $warning }) => $warning ? 'var(--color-warning-bg)' : 'var(--color-surface)'};
+  color: ${({ $warning }) => $warning ? 'var(--color-warning)' : 'var(--color-muted)'};
   box-shadow: 0 2px 6px #15313916;
   font-size: 0.75rem;
   font-weight: 650;

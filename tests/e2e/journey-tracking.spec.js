@@ -50,7 +50,7 @@ test('posição pessoal fica visível sobre a parada de embarque sem bloquear se
   })).toBe(false);
   await page.getByRole('button', { name: 'Parada Valletta A13', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Linhas nesta parada' })).toBeVisible();
-  await page.getByRole('button', { name: 'Voltar ao embarque · 13A' }).click();
+  await page.getByRole('button', { name: 'Retomar embarque · 13A' }).click();
   await page.getByRole('button', { name: 'Iniciar viagem' }).click();
   await expect(page.locator('.route-map-position-pane .route-map-user-location')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Floriani C' })).toBeVisible();
@@ -82,10 +82,10 @@ test('acompanha a direção confirmada, progride pelo GPS e recupera a viagem', 
   await page.getByRole('button', { name: 'Consultar rota' }).click();
   await page.getByRole('combobox').selectOption('13A-1-0');
   await page.getByRole('button', { name: 'Continuar viagem' }).click();
-  await page.getByRole('button', { name: 'Voltar à viagem · 13A' }).click();
+  await page.getByRole('button', { name: 'Retomar viagem · 13A' }).click();
   await expect(page.getByRole('heading', { name: 'Pieta' })).toBeVisible();
   await page.getByRole('button', { name: 'Encerrar viagem' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Encerrar viagem' }).click();
   await expect(page.getByRole('combobox')).toHaveValue('13A-0-0');
-  await expect(page.getByRole('button', { name: 'Voltar à viagem · 13A' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Retomar viagem · 13A' })).toHaveCount(0);
 });

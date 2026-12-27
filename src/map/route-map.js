@@ -239,8 +239,8 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
     try {
       map.fitBounds(bounds, {
         maxZoom,
-        paddingTopLeft: [24, reserveControls ? Math.min(100, size.y / 4) : Math.min(64, size.y / 5)],
-        paddingBottomRight: [24, reserveControls ? Math.min(76, size.y / 3) : 24],
+        paddingTopLeft: [24, reserveControls ? Math.min(114, size.y / 3) : Math.min(64, size.y / 5)],
+        paddingBottomRight: [24, reserveControls ? Math.min(92, size.y / 3) : 24],
         animate: false,
       });
     } finally {
@@ -339,7 +339,7 @@ export function createRouteMap(container, { onSelectLine, onSelectStop, onBaseMa
         markers: stopLayer,
         addNearbyStop: (stop) => drawStop(stopLayer, stop, false, () => onSelectStop(stop.id)),
       });
-      fit(bounds, 16);
+      fit(bounds, 16, true);
     } else if (journey) {
       const bounds = L.latLngBounds([]);
       if (journey.coordinates) {
